@@ -10,11 +10,11 @@ export default defineConfig({
       includeAssets: ["logo.svg"],
       manifest: {
         lang: "sk",
-        name: "Lean Bulk Tracker",
-        short_name: "Bulk Tracker",
-        description: "Osobný lean-bulk dashboard a tréningový log",
-        theme_color: "#121816",
-        background_color: "#f4f7f5",
+        name: "PrepPulse – Tréningová & Nutričná PWA",
+        short_name: "PrepPulse",
+        description: "Osobný Cut & Lean Bulk kouč a rýchly tréningový log",
+        theme_color: "#090B10",
+        background_color: "#090B10",
         display: "standalone",
         start_url: "/",
         icons: [

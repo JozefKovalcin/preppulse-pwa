@@ -26,8 +26,8 @@ export const EMPTY_SNAPSHOT: TrackerSnapshot = {
 export const nav: Array<[Screen, string]> = [
   ["today", "Dnes"],
   ["training", "Tréning"],
-  ["progress", "Progress"],
-  ["settings", "Nastavenia"]
+  ["progress", "Progres"],
+  ["profile", "Profil"]
 ];
 
 export const reasonLabels: Record<string, string> = {
@@ -41,17 +41,18 @@ export const reasonLabels: Record<string, string> = {
   KEEP_MONITORING: "Pokračuj bez zmeny",
   MONITOR_NEXT_BLOCK: "Pokračuj bez zmeny",
   BELOW_TARGET_GAIN: "Prírastok hmotnosti je pod cieľovým pásmom",
-  ON_TARGET: "Prírastok je v cieľovom pásme",
+  ON_TARGET: "Tempo je v cieľovom pásme",
   MONITOR_UPPER_RANGE: "Prírastok je nad cieľom, zatiaľ bez nutnosti zmeny",
   LOW_CALORIE_ADHERENCE: "Kalorický príjem zatiaľ nie je dostatočne stabilný",
   RECENT_TARGET_CHANGE: "Od poslednej zmeny cieľa ešte neprešlo dosť času",
-  RECENT_WATER_WEIGHT_EVENT: "Nedávna zmena kreatínu alebo sacharidov môže skresliť váhu",
+  RECENT_WATER_WEIGHT_EVENT: "Nedávna zmena vody alebo sacharidov môže skresliť váhu",
   MORE_DATA_NEEDED: "Na odporúčanie treba doplniť dáta"
 };
 
 export const numberOrUndefined = (value: FormDataEntryValue | null) => {
   if (value === null || String(value).trim() === "") return undefined;
-  return Number(value);
+  const parsed = Number(String(value).replace(",", "."));
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
 };
 
 export const requiredNumber = (value: FormDataEntryValue | null) =>
@@ -72,6 +73,18 @@ export const trend = (values: Array<number | undefined>, suffix: string) => {
   return `trend ${change >= 0 ? "+" : ""}${change.toFixed(1)} ${suffix}`;
 };
 
+export function dailyTargetForDate(
+  snapshot: TrackerSnapshot,
+  date: LocalDate
+): MacroTargets {
+  const period = [...snapshot.targets]
+    .filter((item) => item.effectiveDate <= date)
+    .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))[0];
+  if (period?.daily) return period.daily;
+  if (snapshot.profile?.dailyTargets) return snapshot.profile.dailyTargets;
+  return calculateMacros(2100, 190, 45);
+}
+
 export function targetsForDate(
   targets: TargetPeriod[],
   date: LocalDate,
@@ -80,11 +93,17 @@ export function targetsForDate(
   const period = [...targets]
     .filter((item) => item.effectiveDate <= date)
     .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))[0];
-  return period?.[dayType] ?? calculateMacros(dayType === "training" ? 2900 : 2700, 180, 50);
+  return (
+    period?.daily ??
+    period?.[dayType] ??
+    calculateMacros(dayType === "training" ? 2900 : 2700, 180, 50)
+  );
 }
 
 export function recentDates(end: LocalDate, count: number) {
-  return Array.from({ length: count }, (_, index) => toLocalDate(subDays(fromLocalDate(end), index)));
+  return Array.from({ length: count }, (_, index) =>
+    toLocalDate(subDays(fromLocalDate(end), index))
+  );
 }
 
 export function currentTargetPeriod(targets: TargetPeriod[], today: LocalDate) {
@@ -98,6 +117,9 @@ export function targetForEntry(
   date: LocalDate,
   dayTypeOverride?: DayType
 ) {
+  if (snapshot.profile?.dailyTargets) {
+    return dailyTargetForDate(snapshot, date);
+  }
   return targetsForDate(
     snapshot.targets,
     date,

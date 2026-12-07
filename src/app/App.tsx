@@ -1,3 +1,4 @@
+import { Dumbbell, Home, TrendingUp, User } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toLocalDate } from "../domain/date";
 import { createDemoTrackerData } from "../data/demoData";
@@ -6,29 +7,43 @@ import type {
   TrackerDataSource,
   TrackerSnapshot
 } from "../data/trackerData";
+import type { ThemePreference } from "../domain/types";
 import type { Mode, Screen } from "./appTypes";
-import {
-  EMPTY_SNAPSHOT,
-  MODE_KEY,
-  nav
-} from "./helpers";
+import { EMPTY_SNAPSHOT, MODE_KEY, nav } from "./helpers";
 import { ProgressScreen } from "./screens/ProgressScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { TodayScreen } from "./screens/TodayScreen";
 import { TrainingScreen } from "./screens/TrainingScreen";
+import {
+  applyThemeAndPhase,
+  readStoredTheme,
+  saveStoredTheme
+} from "./theme";
 import { AuthGate } from "./ui/AuthGate";
 import { SyncBadge } from "./ui/SyncBadge";
+import { ToastProvider } from "./ui/Toast";
 
 interface AppProps {
   initialMode?: Mode;
   now?: Date;
 }
 
+const navIcons: Record<Screen, typeof Home> = {
+  today: Home,
+  training: Dumbbell,
+  progress: TrendingUp,
+  profile: User
+};
+
 export function App({ initialMode, now = new Date() }: AppProps) {
   const today = toLocalDate(now);
-  const [mode, setMode] = useState<Mode | null>(() => initialMode ?? localStorage.getItem(MODE_KEY) as Mode | null);
+  const [mode, setMode] = useState<Mode | null>(
+    () => initialMode ?? (localStorage.getItem(MODE_KEY) as Mode | null)
+  );
   const [uid, setUid] = useState<string | null>(mode === "demo" ? "demo" : null);
-  const [data, setData] = useState<TrackerDataSource | null>(() => mode === "demo" ? createDemoTrackerData(localStorage) : null);
+  const [data, setData] = useState<TrackerDataSource | null>(() =>
+    mode === "demo" ? createDemoTrackerData(localStorage) : null
+  );
   const [snapshotState, setSnapshotState] = useState<{
     ownerUid: string | null;
     snapshot: TrackerSnapshot;
@@ -37,8 +52,21 @@ export function App({ initialMode, now = new Date() }: AppProps) {
   const [trainingDate, setTrainingDate] = useState(today);
   const [authError, setAuthError] = useState("");
   const [authenticating, setAuthenticating] = useState(false);
-  const allowDemo = import.meta.env.VITE_USE_FIREBASE_EMULATORS === "true" || initialMode === "demo";
-  const snapshot = snapshotState.ownerUid === uid ? snapshotState.snapshot : EMPTY_SNAPSHOT;
+  const [theme, setTheme] = useState<ThemePreference>(() => readStoredTheme());
+
+  const snapshot =
+    snapshotState.ownerUid === uid ? snapshotState.snapshot : EMPTY_SNAPSHOT;
+  const activePhase = snapshot.profile?.phase ?? "cut";
+
+  useEffect(() => {
+    applyThemeAndPhase(theme, activePhase);
+  }, [theme, activePhase]);
+
+  const updateTheme = (next: ThemePreference) => {
+    saveStoredTheme(next);
+    setTheme(next);
+  };
+  void updateTheme; // Wired into ProfileScreen in Task 8
 
   useEffect(() => {
     if (mode !== "cloud") return;
@@ -71,18 +99,25 @@ export function App({ initialMode, now = new Date() }: AppProps) {
     if (!data || !uid) return;
     let cancelled = false;
     let unsubscribe: (() => void) | undefined;
-    void data.seedIfNeeded(uid).then(() => {
-      if (cancelled) return;
-      const nextUnsubscribe = data.subscribeTracker(uid, (value) => {
-        if (!cancelled) setSnapshotState({ ownerUid: uid, snapshot: value });
+    void data
+      .seedIfNeeded(uid)
+      .then(() => {
+        if (cancelled) return;
+        const nextUnsubscribe = data.subscribeTracker(uid, (value) => {
+          if (!cancelled) setSnapshotState({ ownerUid: uid, snapshot: value });
+        });
+        if (cancelled) nextUnsubscribe();
+        else unsubscribe = nextUnsubscribe;
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setAuthError(
+            error instanceof Error
+              ? error.message
+              : "Dáta sa nepodarilo načítať."
+          );
+        }
       });
-      if (cancelled) nextUnsubscribe();
-      else unsubscribe = nextUnsubscribe;
-    }).catch((error: unknown) => {
-      if (!cancelled) {
-        setAuthError(error instanceof Error ? error.message : "Dáta sa nepodarilo načítať.");
-      }
-    });
     return () => {
       cancelled = true;
       unsubscribe?.();
@@ -96,6 +131,7 @@ export function App({ initialMode, now = new Date() }: AppProps) {
     setSnapshotState({ ownerUid: "demo", snapshot: EMPTY_SNAPSHOT });
     setData(createDemoTrackerData(localStorage));
   };
+
   const enterCloud = async () => {
     if (authenticating) return;
     setAuthenticating(true);
@@ -107,11 +143,14 @@ export function App({ initialMode, now = new Date() }: AppProps) {
       setMode("cloud");
       setData(cloud.cloudTrackerData);
     } catch (error) {
-      setAuthError(error instanceof Error ? error.message : "Prihlásenie zlyhalo.");
+      setAuthError(
+        error instanceof Error ? error.message : "Prihlásenie zlyhalo."
+      );
     } finally {
       setAuthenticating(false);
     }
   };
+
   const signOut = async () => {
     if (mode === "cloud") {
       const cloud = await import("../data/trackerData");
@@ -123,12 +162,18 @@ export function App({ initialMode, now = new Date() }: AppProps) {
     setData(null);
     setSnapshotState({ ownerUid: null, snapshot: EMPTY_SNAPSHOT });
   };
+
   const switchDayToTraining = async (date: typeof today) => {
     if (!data || !uid) return;
     const current = snapshot.dailyEntries.find((item) => item.date === date);
-    await data.saveDailyEntry(uid, { ...current, date, dayTypeOverride: "training", updatedAtMs: new Date().valueOf() });
+    await data.saveDailyEntry(uid, {
+      ...current,
+      date,
+      updatedAtMs: new Date().valueOf()
+    });
     setScreen("training");
   };
+
   const openTraining = (date: typeof today) => {
     setTrainingDate(date);
     setScreen("training");
@@ -136,33 +181,112 @@ export function App({ initialMode, now = new Date() }: AppProps) {
 
   if (!mode || !uid || !data) {
     return (
-      <AuthGate
-        allowDemo={allowDemo}
-        onDemo={enterDemo}
-        onGoogle={() => void enterCloud()}
-        error={authError}
-        authenticating={authenticating}
-      />
+      <ToastProvider>
+        <AuthGate
+          onDemo={enterDemo}
+          onGoogle={() => void enterCloud()}
+          error={authError}
+          authenticating={authenticating}
+        />
+      </ToastProvider>
     );
   }
-  if (!snapshot.profile) return <main className="loading"><div className="brand-mark">LB</div><p>Pripravujem tracker…</p></main>;
+
+  if (!snapshot.profile) {
+    return (
+      <ToastProvider>
+        <main className="loading">
+          <div className="ambient-glow" aria-hidden="true" />
+          <div className="brand-mark">PP</div>
+          <p>Pripravujem PrepPulse…</p>
+        </main>
+      </ToastProvider>
+    );
+  }
 
   const content = {
-    today: <TodayScreen snapshot={snapshot} data={data} uid={uid} now={now} onTraining={openTraining} onSettings={() => setScreen("settings")} />,
-    training: <TrainingScreen snapshot={snapshot} data={data} uid={uid} today={today} selectedDate={trainingDate} onDateChange={setTrainingDate} onSwitchDayToTraining={(date) => void switchDayToTraining(date)} />,
+    today: (
+      <TodayScreen
+        snapshot={snapshot}
+        data={data}
+        uid={uid}
+        now={now}
+        onTraining={openTraining}
+        onSettings={() => setScreen("profile")}
+      />
+    ),
+    training: (
+      <TrainingScreen
+        snapshot={snapshot}
+        data={data}
+        uid={uid}
+        today={today}
+        selectedDate={trainingDate}
+        onDateChange={setTrainingDate}
+        onSwitchDayToTraining={(date) => void switchDayToTraining(date)}
+      />
+    ),
     progress: <ProgressScreen snapshot={snapshot} today={today} />,
-    settings: <SettingsScreen snapshot={snapshot} data={data} uid={uid} mode={mode} today={today} onSignOut={() => void signOut()} />
+    profile: (
+      <SettingsScreen
+        snapshot={snapshot}
+        data={data}
+        uid={uid}
+        mode={mode}
+        today={today}
+        onSignOut={() => void signOut()}
+      />
+    )
   }[screen];
 
   return (
-    <div className="app-shell">
-      <aside className="sidebar">
-        <div className="brand"><div className="brand-mark">LB</div><div><strong>Lean Bulk</strong><small>Personal tracker</small></div></div>
-        <nav>{nav.map(([id, label]) => <button key={id} className={screen === id ? "active" : ""} onClick={() => setScreen(id)}>{label}</button>)}</nav>
-        <SyncBadge />
-      </aside>
-      <main className="content">{content}</main>
-      <nav className="bottom-nav">{nav.map(([id, label]) => <button key={id} className={screen === id ? "active" : ""} onClick={() => setScreen(id)}>{label}</button>)}</nav>
-    </div>
+    <ToastProvider>
+      <div className="app-shell">
+        <div className="ambient-glow" aria-hidden="true" />
+        <aside className="sidebar">
+          <div className="brand">
+            <div className="brand-mark">PP</div>
+            <div>
+              <strong>PrepPulse</strong>
+              <small>Cut &amp; Lean Bulk PWA</small>
+            </div>
+          </div>
+          <nav aria-label="Hlavná navigácia">
+            {nav.map(([id, label]) => {
+              const Icon = navIcons[id];
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={screen === id ? "active" : ""}
+                  onClick={() => setScreen(id)}
+                >
+                  <Icon size={17} aria-hidden="true" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+          <SyncBadge />
+        </aside>
+        <main className="content">{content}</main>
+        <nav className="bottom-nav" aria-label="Spodná navigácia">
+          {nav.map(([id, label]) => {
+            const Icon = navIcons[id];
+            return (
+              <button
+                key={id}
+                type="button"
+                className={screen === id ? "active" : ""}
+                onClick={() => setScreen(id)}
+              >
+                <Icon size={17} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+    </ToastProvider>
   );
 }
