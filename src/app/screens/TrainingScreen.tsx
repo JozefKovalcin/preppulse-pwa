@@ -1,11 +1,9 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from "react";
+import { useMemo, useState, type ChangeEvent } from "react";
 import { formatDisplayDate, isLocalDate } from "../../domain/date";
 import { completedWorkingSets } from "../../domain/performance";
 import type {
   Exercise,
   LocalDate,
-  TopSet,
-  WorkoutTemplate,
   WorkoutTemplateSlot
 } from "../../domain/types";
 import type {
@@ -18,8 +16,13 @@ import {
   type SwapScope
 } from "../components/ExerciseSwapSheet";
 import { RestTimerPill } from "../components/RestTimerPill";
+import { resolveNextTemplateId } from "../exercises";
 import { SyncBadge } from "../ui/SyncBadge";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
+
+function currentTimestampMs(): number {
+  return Date.now();
+}
 
 interface TrainingScreenProps {
   snapshot: TrackerSnapshot;
@@ -29,39 +32,7 @@ interface TrainingScreenProps {
   selectedDate: LocalDate;
   onDateChange(value: LocalDate): void;
   onSwitchDayToTraining?(value: LocalDate): void;
-}
-
-export function resolveNextTemplateId(
-  templates: WorkoutTemplate[],
-  topSets: TopSet[],
-  beforeDate?: LocalDate
-): string | null {
-  const active = [...templates]
-    .filter((t) => !t.archivedAtMs && t.exercises.length > 0)
-    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
-  if (active.length === 0) return null;
-
-  const byId = new Map(active.map((t, idx) => [t.id, idx]));
-  const eligibleSets = [...topSets]
-    .filter(
-      (s) =>
-        s.templateId !== undefined &&
-        byId.has(s.templateId) &&
-        (beforeDate === undefined || s.date < beforeDate) &&
-        completedWorkingSets(s).length > 0
-    )
-    .sort(
-      (a, b) =>
-        a.date.localeCompare(b.date) ||
-        a.updatedAtMs - b.updatedAtMs
-    );
-
-  const lastSet = eligibleSets.at(-1);
-  if (!lastSet || !lastSet.templateId) {
-    return active[0].id;
-  }
-  const lastIdx = byId.get(lastSet.templateId) ?? 0;
-  return active[(lastIdx + 1) % active.length].id;
+  onManageTemplates?(): void;
 }
 
 function shortPillTitle(name: string): string {
@@ -76,7 +47,8 @@ export function TrainingScreen({
   uid,
   today,
   selectedDate,
-  onDateChange
+  onDateChange,
+  onManageTemplates
 }: TrainingScreenProps) {
   const { showToast } = useToast();
   const profile = snapshot.profile!;
@@ -117,19 +89,13 @@ export function TrainingScreen({
   const [timerTrigger, setTimerTrigger] = useState(0);
   const [dateError, setDateError] = useState("");
 
-  useEffect(() => {
-    if (
-      !selectedTemplateId ||
-      !activeTemplates.some((t) => t.id === selectedTemplateId)
-    ) {
-      setSelectedTemplateId(
-        loggedTemplateForDate ?? nextInRotationId ?? activeTemplates[0]?.id ?? null
-      );
-    }
-  }, [activeTemplates, loggedTemplateForDate, nextInRotationId, selectedTemplateId]);
+  const resolvedSelectedId =
+    selectedTemplateId && activeTemplates.some((t) => t.id === selectedTemplateId)
+      ? selectedTemplateId
+      : loggedTemplateForDate ?? nextInRotationId ?? activeTemplates[0]?.id ?? null;
 
   const activeTemplate =
-    activeTemplates.find((t) => t.id === selectedTemplateId) ??
+    activeTemplates.find((t) => t.id === resolvedSelectedId) ??
     activeTemplates[0] ??
     null;
 
@@ -193,7 +159,7 @@ export function TrainingScreen({
       await data.saveWorkoutTemplate(uid, {
         ...activeTemplate,
         exercises: nextSlots,
-        updatedAtMs: Date.now()
+        updatedAtMs: currentTimestampMs()
       });
       setSessionSlotsByKey((prev) => {
         const clone = { ...prev };
@@ -230,7 +196,7 @@ export function TrainingScreen({
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
     const newExercise: Exercise = {
-      id: `${slug || "cvik"}-${Date.now().toString(36)}`,
+      id: `${slug || "cvik"}-${currentTimestampMs().toString(36)}`,
       name: name.trim(),
       muscleGroup,
       repMin: 8,
@@ -311,6 +277,15 @@ export function TrainingScreen({
               </button>
             );
           })}
+          {onManageTemplates && (
+            <button
+              type="button"
+              className="template-pill"
+              onClick={onManageTemplates}
+            >
+              <span>+ Šablóny</span>
+            </button>
+          )}
         </div>
       </section>
 
@@ -325,10 +300,12 @@ export function TrainingScreen({
             const completedCount = savedSet
               ? completedWorkingSets(savedSet).length
               : 0;
+            const expectedTotal = Math.max(
+              savedSet?.sets?.length ?? 0,
+              slot.targetSets
+            );
             const isAllDone =
-              savedSet !== undefined &&
-              completedCount >=
-                (savedSet.sets?.length ?? slot.targetSets);
+              savedSet !== undefined && completedCount >= expectedTotal;
             return (
               <button
                 key={`${slot.exercise.id}-${idx}`}

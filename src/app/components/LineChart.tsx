@@ -1,113 +1,216 @@
 import { differenceInCalendarDays } from "date-fns";
-import { useState } from "react";
-import { formatDisplayDate, fromLocalDate } from "../../domain/date";
+import { useId, useState } from "react";
+import { formatSlovakDate, fromLocalDate } from "../../domain/date";
 import type { ProgressPoint } from "../../domain/progress";
 
 interface LineChartProps {
   title: string;
+  subtitle?: string;
   ariaLabel: string;
   points: ProgressPoint[];
   unit: string;
   secondaryPoints?: ProgressPoint[];
   secondaryLabel?: string;
   deltaClassName?: string;
-  xAxisLabel?: string;
-  yAxisLabel?: string;
 }
 
 export function LineChart({
   title,
+  subtitle,
   ariaLabel,
   points,
   unit,
   secondaryPoints = [],
   secondaryLabel,
-  deltaClassName = "trend-neutral",
-  xAxisLabel = "Dátum",
-  yAxisLabel = "Hodnota"
+  deltaClassName = "trend-neutral"
 }: LineChartProps) {
-  const [selectedDate, setSelectedDate] = useState<ProgressPoint["date"] | null>(null);
+  const gradId = useId().replace(/:/g, "");
+  const [selectedDate, setSelectedDate] = useState<ProgressPoint["date"] | null>(
+    null
+  );
   const latest = points.at(-1);
+
   if (points.length < 2) {
     return (
-      <section className="panel chart-card">
-        <small>{title}</small>
-        <h2>{latest ? `${latest.value.toFixed(1)}${unit}` : "—"}</h2>
+      <section className="card-glass panel chart-card">
+        <div className="chart-heading">
+          <div>
+            <h2>{title}</h2>
+            {subtitle && <small>{subtitle}</small>}
+          </div>
+          <span className="pill">
+            {latest ? `${latest.value.toFixed(1)}${unit}` : "—"}
+          </span>
+        </div>
         {latest && (
-          <p className="selected-point">
-            Záznam: <strong>{formatDisplayDate(latest.date)}</strong>
+          <p style={{ fontSize: "0.78rem", color: "var(--muted)", margin: 0 }}>
+            Posledný záznam: <strong>{formatSlovakDate(latest.date)}</strong>
           </p>
         )}
-        <div className="chart-empty">Aspoň 2 merania zobrazia trend.</div>
+        <p style={{ fontSize: "0.8rem", color: "var(--muted)", margin: "6px 0 0" }}>
+          Potrebujeme aspoň 2 záznamy na vykreslenie trendu.
+        </p>
       </section>
     );
   }
 
-  const width = 600;
-  const height = 220;
-  const paddingX = 48;
-  const paddingY = 28;
-  const allPoints = [...points, ...secondaryPoints];
-  const min = Math.min(...allPoints.map((point) => point.value));
-  const max = Math.max(...allPoints.map((point) => point.value));
-  const valueRange = max - min || 1;
+  const width = 360;
+  const height = 165;
+  const padL = 38;
+  const padR = 12;
+  const padT = 18;
+  const padB = 22;
+
+  const allValues = [...points, ...secondaryPoints].map((p) => p.value);
+  const rawMin = Math.min(...allValues);
+  const rawMax = Math.max(...allValues);
+  const paddingVal = Math.max((rawMax - rawMin) * 0.12, 0.25);
+  const min = rawMin - paddingVal;
+  const max = rawMax + paddingVal;
+  const spanY = max - min || 1;
+
   const firstDate = fromLocalDate(points[0].date);
-  const dateRange = Math.max(
+  const spanDays = Math.max(
     differenceInCalendarDays(fromLocalDate(latest!.date), firstDate),
     1
   );
-  const coordinatesFor = (source: ProgressPoint[]) => source.map((point) => ({
-    ...point,
-    x: paddingX + differenceInCalendarDays(fromLocalDate(point.date), firstDate) / dateRange * (width - paddingX * 2),
-    y: height - paddingY - (point.value - min) / valueRange * (height - paddingY * 2)
-  }));
-  const coordinates = coordinatesFor(points);
-  const secondaryCoordinates = coordinatesFor(secondaryPoints);
-  const pathFor = (source: typeof coordinates) => source.map((point, index) =>
-    `${index ? "L" : "M"} ${point.x} ${point.y}`
-  ).join(" ");
-  const path = pathFor(coordinates);
-  const secondaryPath = secondaryCoordinates.length >= 2 ? pathFor(secondaryCoordinates) : null;
-  const delta = latest!.value - points[0].value;
+
+  const mapCoords = (src: ProgressPoint[]) =>
+    src.map((point) => ({
+      ...point,
+      x:
+        padL +
+        (differenceInCalendarDays(fromLocalDate(point.date), firstDate) /
+          spanDays) *
+          (width - padL - padR),
+      y:
+        height -
+        padB -
+        ((point.value - min) / spanY) * (height - padT - padB)
+    }));
+
+  const rawCoords = mapCoords(points);
+  const smoothCoords = mapCoords(secondaryPoints);
+  const hasSmooth = smoothCoords.length >= 2;
+  const mainCoords = hasSmooth ? smoothCoords : rawCoords;
+
+  const buildPath = (coords: typeof rawCoords) =>
+    coords.map((p, idx) => `${idx === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
+
+  const mainPath = buildPath(mainCoords);
+  const rawPath = hasSmooth ? buildPath(rawCoords) : null;
+  const areaPath = `${mainPath} L ${mainCoords.at(-1)!.x.toFixed(1)} ${height - padB} L ${mainCoords[0].x.toFixed(1)} ${height - padB} Z`;
+
   const selectedPoint =
-    points.find((point) => point.date === selectedDate) ?? latest!;
+    points.find((p) => p.date === selectedDate) ?? latest!;
+  const selectedCoord =
+    rawCoords.find((p) => p.date === selectedPoint.date) ?? rawCoords.at(-1)!;
+  const delta = latest!.value - points[0].value;
+
+  const gridValues = [max - paddingVal * 0.3, (min + max) / 2, min + paddingVal * 0.3];
 
   return (
-    <section className="panel chart-card">
+    <section className="card-glass panel chart-card">
       <div className="chart-heading">
-        <div><small>{title}</small><h2>{latest!.value.toFixed(1)}{unit}</h2></div>
-        <strong className={deltaClassName}>{delta >= 0 ? "+" : ""}{delta.toFixed(1)}{unit}</strong>
+        <div>
+          <h2>{title}</h2>
+          {subtitle && <small>{subtitle}</small>}
+        </div>
+        <span className={`status-pill mono ${deltaClassName}`}>
+          {points[0].value.toFixed(1)} → {latest!.value.toFixed(1)}
+          {unit} ({delta >= 0 ? "+" : ""}
+          {delta.toFixed(1)})
+        </span>
       </div>
-      <div className="chart-scale" aria-hidden="true"><span>{max.toFixed(1)}{unit}</span><span>{min.toFixed(1)}{unit}</span></div>
-      <svg className="line-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={ariaLabel}>
-        <path className="chart-grid-line" d={`M ${paddingX} ${paddingY} H ${width - paddingX} M ${paddingX} ${height - paddingY} H ${width - paddingX}`} />
-        {secondaryPath && <path className="chart-line secondary-line" d={secondaryPath} />}
-        <path className="chart-line" d={path} />
-        <text className="chart-axis-label chart-axis-label-y" x="14" y={height / 2} textAnchor="middle" transform={`rotate(-90 14 ${height / 2})`}>{yAxisLabel}</text>
-        <text className="chart-axis-label chart-axis-label-x" x={width / 2} y={height - 4} textAnchor="middle">{xAxisLabel}</text>
-        {coordinates.map((point) => (
-          <circle key={`${point.date}-${point.value}`} cx={point.x} cy={point.y} r="5">
-            <title>{formatDisplayDate(point.date)}: {point.value.toFixed(1)}{unit}</title>
-          </circle>
-        ))}
+
+      <svg
+        className="line-chart"
+        viewBox={`0 0 ${width} ${height}`}
+        role="img"
+        aria-label={ariaLabel}
+      >
+        <defs>
+          <linearGradient id={`fill-${gradId}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.3" />
+            <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+
+        {gridValues.map((val, idx) => {
+          const y =
+            height - padB - ((val - min) / spanY) * (height - padT - padB);
+          return (
+            <g key={idx}>
+              <line
+                className="chart-grid-line"
+                x1={padL}
+                x2={width - padR}
+                y1={y}
+                y2={y}
+              />
+              <text
+                className="chart-axis-label"
+                x={padL - 6}
+                y={y + 4}
+                textAnchor="end"
+              >
+                {val.toFixed(1)}
+              </text>
+            </g>
+          );
+        })}
+
+        <path d={areaPath} fill={`url(#fill-${gradId})`} />
+        {rawPath && <path className="chart-line raw-line" d={rawPath} />}
+        <path className="chart-line" d={mainPath} />
+
+        <circle
+          cx={selectedCoord.x}
+          cy={selectedCoord.y}
+          r="5"
+          fill="var(--bg)"
+          stroke="var(--accent)"
+          strokeWidth="2.5"
+        />
       </svg>
-      <div className="chart-point-buttons" aria-label={`${title} body grafu`}>
+
+      {secondaryLabel && (
+        <div style={{ display: "flex", gap: 16, fontSize: "0.72rem", color: "var(--muted)" }}>
+          <span>— {secondaryLabel}</span>
+          <span>— Denné záznamy</span>
+        </div>
+      )}
+
+      <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--muted)" }}>
+        Vybraný bod: <strong>{formatSlovakDate(selectedPoint.date)}</strong> ·{" "}
+        <strong className="mono" style={{ color: "var(--text-strong)" }}>
+          {selectedPoint.value.toFixed(1)}
+          {unit}
+        </strong>
+      </p>
+
+      <div
+        className="chart-point-buttons no-scrollbar"
+        role="group"
+        aria-label={`${title} body grafu`}
+      >
         {points.map((point) => (
           <button
             key={`${point.date}-${point.value}`}
             type="button"
             className={selectedPoint.date === point.date ? "active" : ""}
-            aria-label={`${title} bod ${formatDisplayDate(point.date)}`}
+            aria-label={`${title} bod ${formatSlovakDate(point.date)}`}
             onClick={() => setSelectedDate(point.date)}
           >
-            <span aria-hidden="true" />
-            <time dateTime={point.date}>{formatDisplayDate(point.date)}</time>
+            {formatSlovakDate(point.date)}
           </button>
         ))}
       </div>
-      {secondaryLabel && <p className="chart-legend"><span />{secondaryLabel}</p>}
-      <p className="selected-point">Vybraný bod: <strong>{formatDisplayDate(selectedPoint.date)}</strong> · {selectedPoint.value.toFixed(1)}{unit}</p>
-      <div className="chart-dates"><span>{formatDisplayDate(points[0].date)}</span><span>{formatDisplayDate(latest!.date)}</span></div>
+
+      <div className="chart-dates">
+        <span>{formatSlovakDate(points[0].date)}</span>
+        <span>{formatSlovakDate(latest!.date)}</span>
+      </div>
     </section>
   );
 }

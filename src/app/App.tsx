@@ -10,8 +10,8 @@ import type {
 import type { ThemePreference } from "../domain/types";
 import type { Mode, Screen } from "./appTypes";
 import { EMPTY_SNAPSHOT, MODE_KEY, nav } from "./helpers";
+import { ProfileScreen } from "./screens/ProfileScreen";
 import { ProgressScreen } from "./screens/ProgressScreen";
-import { SettingsScreen } from "./screens/SettingsScreen";
 import { TodayScreen } from "./screens/TodayScreen";
 import { TrainingScreen } from "./screens/TrainingScreen";
 import {
@@ -49,6 +49,7 @@ export function App({ initialMode, now = new Date() }: AppProps) {
     snapshot: TrackerSnapshot;
   }>({ ownerUid: null, snapshot: EMPTY_SNAPSHOT });
   const [screen, setScreen] = useState<Screen>("today");
+  const [todayDate, setTodayDate] = useState(today);
   const [trainingDate, setTrainingDate] = useState(today);
   const [authError, setAuthError] = useState("");
   const [authenticating, setAuthenticating] = useState(false);
@@ -66,7 +67,6 @@ export function App({ initialMode, now = new Date() }: AppProps) {
     saveStoredTheme(next);
     setTheme(next);
   };
-  void updateTheme; // Wired into ProfileScreen in Task 8
 
   useEffect(() => {
     if (mode !== "cloud") return;
@@ -211,6 +211,8 @@ export function App({ initialMode, now = new Date() }: AppProps) {
         data={data}
         uid={uid}
         now={now}
+        selectedDate={todayDate}
+        onDateChange={setTodayDate}
         onTraining={openTraining}
         onSettings={() => setScreen("profile")}
       />
@@ -224,16 +226,23 @@ export function App({ initialMode, now = new Date() }: AppProps) {
         selectedDate={trainingDate}
         onDateChange={setTrainingDate}
         onSwitchDayToTraining={(date) => void switchDayToTraining(date)}
+        onManageTemplates={() => setScreen("profile")}
       />
     ),
     progress: <ProgressScreen snapshot={snapshot} today={today} />,
     profile: (
-      <SettingsScreen
+      <ProfileScreen
         snapshot={snapshot}
         data={data}
         uid={uid}
         mode={mode}
         today={today}
+        theme={theme}
+        onThemeChange={updateTheme}
+        onEditDay={(date) => {
+          setTodayDate(date);
+          setScreen("today");
+        }}
         onSignOut={() => void signOut()}
       />
     )

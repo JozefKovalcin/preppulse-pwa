@@ -9,6 +9,10 @@ export function formatDisplayDate(value: LocalDate): string {
   return format(fromLocalDate(value), "dd/MM/yyyy");
 }
 
+export function formatSlovakDate(value: LocalDate): string {
+  return format(fromLocalDate(value), "d. M. yyyy");
+}
+
 export function isLocalDate(value: string): value is LocalDate {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;

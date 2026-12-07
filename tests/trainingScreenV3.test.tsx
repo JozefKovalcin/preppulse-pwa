@@ -6,10 +6,8 @@ import type { TrackerSnapshot } from "../src/data/trackerData";
 import { ExerciseSetTable } from "../src/app/components/ExerciseSetTable";
 import { ExerciseSwapSheet } from "../src/app/components/ExerciseSwapSheet";
 import { RestTimerPill } from "../src/app/components/RestTimerPill";
-import {
-  resolveNextTemplateId,
-  TrainingScreen
-} from "../src/app/screens/TrainingScreen";
+import { resolveNextTemplateId } from "../src/app/exercises";
+import { TrainingScreen } from "../src/app/screens/TrainingScreen";
 import { ToastProvider } from "../src/app/ui/Toast";
 import { calculateE1Rm } from "../src/domain/performance";
 
@@ -146,6 +144,26 @@ describe("TrainingScreen v3 (RP Hypertrophy Style)", () => {
     // Unchecking the only completed set deletes today's TopSet record cleanly
     await user.click(screen.getByRole("button", { name: "Dokončiť sériu 1" }));
     expect(snapshot.topSets.some((s) => s.id === "2026-11-24__flat-bench-press")).toBe(false);
+
+    // Switch to 2nd exercise (no previous history), complete Set 1, and verify Sets 2 & 3 remain editable
+    await user.click(screen.getByRole("button", { name: /^2\./i }));
+    await user.type(screen.getByLabelText("Séria 1 váha (kg)"), "32.5");
+    await user.click(screen.getByRole("button", { name: "Dokončiť sériu 1" }));
+    view.rerender(
+      <ToastProvider>
+        <TrainingScreen
+          snapshot={snapshot}
+          data={data}
+          uid="demo"
+          today="2026-11-24"
+          selectedDate="2026-11-24"
+          onDateChange={() => {}}
+          onSwitchDayToTraining={() => {}}
+        />
+      </ToastProvider>
+    );
+    expect(screen.getByLabelText("Séria 2 váha (kg)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Séria 3 váha (kg)")).toBeInTheDocument();
   });
 
   it("swaps an exercise either 'Iba dnes' or permanently 'Uložiť aj do šablóny' via slide-up search modal", async () => {

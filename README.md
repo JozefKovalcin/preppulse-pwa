@@ -1,39 +1,36 @@
-# PrepPulse PWA
+# PrepPulse — Cut & Lean Bulk PWA
 
 [![CI](https://github.com/JozefKovalcin/workout-progress-tracking-pwa/actions/workflows/ci.yml/badge.svg)](https://github.com/JozefKovalcin/workout-progress-tracking-pwa/actions/workflows/ci.yml)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)
 
-PrepPulse is a compact personal PWA for tracking lean-bulk progress, top sets, bodyweight trends, and conservative calorie recommendations based on the values recorded so far. It runs without a paid backend or API key in local demo mode.
+**PrepPulse** (`schemaVersion: 3`) je mobilná React/TypeScript/Firebase PWA zlučujúca pôvodný **Lean Bulk Tracker** s nutričným regresným koučom z **PrepPilotu** do jednej aplikácie pre celoročné riadenie postavy a tréningu (**Cut**, **Lean Bulk** a **Maintenance**).
 
-## Project Overview
+## Hlavné funkcie
 
-The app helps a lifter record daily bodyweight, training performance, and progress notes. It can run in a local demo mode from browser storage, or in Firebase mode with Google Authentication and Firestore. Recommendation logic is conservative: missing, weak, malformed, or inconsistent data never produces an actionable calorie change, and recommendations are never applied automatically.
+- **10-sekundový večerný zápis (`Dnes`):** Jedlá si rátaš v *Kalorických Tabuľkách*; v PrepPulse cez deň vidíš jasný denný cieľ (rovnaký pre každý deň) a večer zapíšeš len 5 čísel (`váha`, `kalórie`, `proteín`, `sacharidy`, `tuky`) s automatickým prepočtom `4/4/9 kcal` alebo 1-klikom `↺ Včerajšok`.
+- **Vedecký fázový kalorický kouč (`Cut` / `Lean Bulk` / `Maintenance`):**
+  - 14-dňová OLS lineárna regresia (`hlavné tempo`), 7v7 krátkodobý priemer a 21-dňové kontrolné okno.
+  - Vedecké pásma zo štúdií (*Garthe 2011*, *Helms 2014/2023*, *Iraki 2019*, *IOC REDs 2023*) vrátane FFM prepočtu bielkovín v diéte a minimalizácie tuku v objeme.
+  - Adaptívne TDEE, osobná stop-hranica kalórií (`calorieFloorKcal`), ochrana pred RED-S, kolísaním vody, 10 % kontrola dodržiavania cieľa a týždenný 1-klik kontroly regenerácie.
+  - Žiadne tiché prepisovanie cieľov — každú úpravu kalórií potvrdzuješ ručne.
+- **Tréning v štýle RP Hypertrophy (`Tréning`):**
+  - Šablóny na 1 ťuk (`Push A`, `Pull A`, `Legs A`…) s automatickým odznakom **`Na rade`** bez blokovania rozvrhom voľných dní.
+  - Horizontálne pilulky cvikov, automatický mini časovač prestávky (`1:30 / 2:00 / 3:00`), ľubovoľný počet sérií (`1..12`) s okamžitým odškrtávaním `✓` a slide-up vyhľadávanie/výmena cvikov (`Iba dnes` vs. `Uložiť aj do šablóny`).
+- **Fázovo-inteligentné hodnotenie sily (`Progres` & `Tréning`):**
+  - Porovnáva **najlepšiu odškrtnutú sériu dňa** (ľahšie back-off série nikdy falošne neznížia e1RM).
+  - V diéte (`Cut`) je udržanie sily (alebo rast relatívnej sily `e1RM / kg`) vyhodnotené **na zeleno (`Sila udržaná`)**, nie ako pokles.
+- **Priamy import z PrepPilotu a dvojaký režim úložiska (`Profil`):**
+  - Plnohodnotný **Lokálny Offline režim** (`localStorage`) aj **Firebase Cloud režim** (Google Auth + Firestore offline perzistencia).
+  - Import priamo zo súborov **`PrepPilot.html`**, **`PrepPilot-data.csv`** (vrátane bodkočiarky a desatinných čiarok) aj **JSON záloh (`v2` aj `v3`)**, plus CSV/JSON export a história denníka.
+- **Obsidian-Glass dizajn + Svetlá téma:** Čisté CSS premenné bez UI frameworku, dynamický fázový akcent (Emerald / Indigo / Sky), `Inter` + `JetBrains Mono` (`tabular-nums`) a dotykové plochy `>= 44 px`.
 
-## Features
+## Stack
 
-- Daily bodyweight and lean-bulk progress tracking.
-- Top-set logging for strength progress.
-- Versioned rolling calorie recommendations recalculated after every new entry.
-- Visible data-quality score and adaptive TDEE range derived from recorded intake and weight trend.
-- Lean-bulk targets of 0.05–0.25 % bodyweight per week with conservative 100/150 kcal adjustments.
-- Editable energy profile with measured RMR, Cunningham, or Mifflin–St Jeor fallback.
-- Protein and fat targets derived from bodyweight, with weekly calories distributed across training and rest days.
-- Local demo mode backed by `localStorage`.
-- Optional Firebase mode with Google Authentication, Firestore, offline persistence, and hosting.
-- Automated tests for core data and recommendation behavior.
-- PWA-oriented frontend built for a small personal workflow.
+- **Frontend & PWA:** Vite, React 19, TypeScript, `vite-plugin-pwa`, `lucide-react`, `date-fns`
+- **Úložisko:** Lokálny Offline režim (`localStorage`) alebo Firebase Auth + Cloud Firestore
+- **Testy & Kvalita:** Vitest, Testing Library, Playwright, `@firebase/rules-unit-testing`, ESLint, `pnpm`
 
-## Tech Stack
-
-- Frontend: React, TypeScript, Vite
-- PWA: Vite PWA tooling and generated assets
-- Data: local demo storage or Firebase Authentication and Firestore
-- Testing: Vitest, Testing Library, Playwright, Firebase rules tests
-- Tooling: pnpm, ESLint, GitHub Actions
-
-## Local Demo Mode
-
-Copy `.env.example` to `.env`. The default `VITE_USE_FIREBASE_EMULATORS=true` enables local demo mode, which runs immediately from one `localStorage` record and does not require Firebase emulators or network access.
+## Lokálne spustenie
 
 ```bash
 pnpm install
@@ -41,25 +38,21 @@ cp .env.example .env
 pnpm dev
 ```
 
-Useful commands:
+Na úvodnej obrazovke môžeš kliknúť na **„Pokračovať lokálne (Offline)“** bez akéhokoľvek nastavovania Firebase projektu alebo emulátorov.
+
+## Overovacie príkazy
 
 ```bash
-pnpm lint
-pnpm test
-pnpm build
+pnpm verify      # spustí lint + unit testy + produkčný build
+pnpm test:e2e    # Playwright end-to-end testy
+pnpm test:rules  # testy Firestore bezpečnostných pravidiel (vyžaduje Firebase emulátor / Javu)
 ```
 
-The committed `.env.e2e` file contains only fake/demo Firebase values for local end-to-end tests.
+## Cloud / Firebase nasadenie
 
-The tracker intentionally stores only total daily calories in its daily log. Daily macro ingestion and external nutrition-service synchronization are outside the current implementation.
-
-## Cloud / Firebase Mode
-
-1. Create a Firebase project.
-2. Enable Google Authentication and Firestore.
-3. Copy the Firebase web app values into `.env`.
-4. Set `VITE_USE_FIREBASE_EMULATORS=false`.
-5. Deploy Firestore rules and hosting:
+1. Vytvor Firebase projekt so zapnutým Google Authentication a Cloud Firestore.
+2. Vyplň verejné webové kľúče do `.env` a nastav `VITE_USE_FIREBASE_EMULATORS=false`.
+3. Nasaď pravidlá a hosting:
 
 ```bash
 pnpm exec firebase deploy --only firestore:rules
@@ -67,28 +60,10 @@ pnpm build
 pnpm exec firebase deploy --only hosting
 ```
 
-All cloud data is stored below `users/{uid}` and Firestore persistence queues offline writes.
+Všetky používateľské dokumenty sú izolované pod `users/{uid}` (`profile`, `dailyEntries`, `exercises`, `workoutTemplates`, `topSets`, `targetHistory`, `recommendations`).
 
-## Testing
+## Bezpečnosť a licencia
 
-```bash
-pnpm lint
-pnpm test
-pnpm build
-pnpm test:rules
-pnpm test:e2e
-```
+PrepPulse je osobný tréningový a nutričný nástroj, nie zdravotnícka pomôcka ani náhrada lekárskeho odporúčania. Nikdy necommituj súkromné kľúče, produkčné `.env` súbory ani osobné exporty dát. Viac v [SECURITY.md](SECURITY.md).
 
-GitHub Actions installs dependencies, runs lint and unit tests, and builds the application. Firebase rules and Playwright tests are available locally when the required emulators/browsers are installed.
-
-## Security Notes and Limitations
-
-This is a personal tracking tool, not a medical, nutrition, or production health platform. It should not be used as professional nutrition advice.
-
-Do not commit real Firebase project credentials beyond public web-app config intended for client use. Keep private service account keys, production `.env` files, Firebase debug logs, database exports, and personal training data out of Git. If a real secret is ever committed, rotate it with the relevant provider because deleting it from the current tree does not remove it from Git history.
-
-For reporting security concerns, see [SECURITY.md](SECURITY.md).
-
-## License
-
-Released under the [MIT License](LICENSE).
+Vydané pod licenciou [MIT](LICENSE).

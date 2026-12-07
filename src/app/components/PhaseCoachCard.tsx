@@ -15,7 +15,7 @@ import type {
   StoredRecommendation,
   TrackerDataSource
 } from "../../data/trackerData";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
 
 interface PhaseCoachCardProps {
   profile: TrackerProfile;

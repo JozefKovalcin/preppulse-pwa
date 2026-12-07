@@ -11,6 +11,7 @@ import { doc, getDoc, setDoc } from "firebase/firestore";
 import { afterAll, beforeAll, describe, it } from "vitest";
 
 const protectedPath = "users/jozef/dailyEntries/2026-06-19";
+const templatePath = "users/jozef/workoutTemplates/push-a";
 
 describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
   "Firestore user isolation",
@@ -34,8 +35,18 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
       const own = env.authenticatedContext("jozef").firestore();
 
       await assertSucceeds(
-        setDoc(doc(own, protectedPath), { calories: 2900 })
+        setDoc(doc(own, protectedPath), { calories: 2100, weightKg: 84.5 })
       );
+      await assertSucceeds(
+        setDoc(doc(own, templatePath), {
+          id: "push-a",
+          name: "Push A",
+          order: 0,
+          exercises: [{ exerciseId: "flat-bench-press", targetSets: 3 }],
+          updatedAtMs: 1
+        })
+      );
+      await assertSucceeds(getDoc(doc(own, templatePath)));
     });
 
     it("denies another user read and write access", async () => {
@@ -45,6 +56,10 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
       await assertFails(
         setDoc(doc(other, protectedPath), { calories: 3100 })
       );
+      await assertFails(getDoc(doc(other, templatePath)));
+      await assertFails(
+        setDoc(doc(other, templatePath), { name: "Hijacked" })
+      );
     });
 
     it("denies unauthenticated read and write access", async () => {
@@ -53,6 +68,10 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)(
       await assertFails(getDoc(doc(unauthenticated, protectedPath)));
       await assertFails(
         setDoc(doc(unauthenticated, protectedPath), { calories: 3100 })
+      );
+      await assertFails(getDoc(doc(unauthenticated, templatePath)));
+      await assertFails(
+        setDoc(doc(unauthenticated, templatePath), { name: "Anon" })
       );
     });
   }

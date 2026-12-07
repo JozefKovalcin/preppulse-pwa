@@ -4,7 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App";
 import { applyThemeAndPhase, readStoredTheme, saveStoredTheme } from "../src/app/theme";
 import { AuthGate } from "../src/app/ui/AuthGate";
-import { ToastProvider, useToast } from "../src/app/ui/Toast";
+import { ToastProvider } from "../src/app/ui/Toast";
+import { useToast } from "../src/app/ui/toastContext";
 
 function ToastTrigger() {
   const { showToast } = useToast();

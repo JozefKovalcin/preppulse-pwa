@@ -1,26 +1,11 @@
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useRef,
   useState,
   type ReactNode
 } from "react";
-
-export type ToastTone = "success" | "warning" | "error";
-
-interface ToastContextValue {
-  showToast(message: string, tone?: ToastTone): void;
-}
-
-const ToastContext = createContext<ToastContextValue>({
-  showToast: () => {}
-});
-
-export function useToast(): ToastContextValue {
-  return useContext(ToastContext);
-}
+import { ToastContext, type ToastTone } from "./toastContext";
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState<{

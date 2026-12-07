@@ -1,6 +1,6 @@
 import { format, subDays } from "date-fns";
 import { sk } from "date-fns/locale";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { evaluatePhaseCoach } from "../../domain/coachingEngine";
 import {
   formatDisplayDate,
@@ -24,13 +24,19 @@ import { HeroTargetRingCard } from "../components/HeroTargetRingCard";
 import { PhaseCoachCard } from "../components/PhaseCoachCard";
 import { dailyTargetForDate } from "../helpers";
 import { SyncBadge } from "../ui/SyncBadge";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
+
+function currentTimestampMs(): number {
+  return Date.now();
+}
 
 interface TodayScreenProps {
   snapshot: TrackerSnapshot;
   data: TrackerDataSource;
   uid: string;
   now: Date;
+  selectedDate?: LocalDate;
+  onDateChange?(date: LocalDate): void;
   onTraining(date: DailyEntry["date"]): void;
   onSettings(): void;
 }
@@ -53,17 +59,46 @@ function formatRangeSubtitle(minPct: number, maxPct: number): string {
   return `${fmtVal(minPct)} až ${fmtVal(maxPct)} %/týž.`;
 }
 
-export function TodayScreen({
+export function TodayScreen(props: TodayScreenProps) {
+  const { snapshot, now, selectedDate, onDateChange } = props;
+  const today = toLocalDate(now);
+  const [internalDate, setInternalDate] = useState<LocalDate>(today);
+  const date = selectedDate ?? internalDate;
+  const setDate = (next: LocalDate) => {
+    setInternalDate(next);
+    onDateChange?.(next);
+  };
+  const entry = snapshot.dailyEntries.find((item) => item.date === date);
+  const syncKey = `${date}__${entry?.updatedAtMs ?? "empty"}__${entry?.weightKg ?? ""}__${entry?.calories ?? ""}`;
+
+  return (
+    <TodayScreenBody
+      key={syncKey}
+      {...props}
+      today={today}
+      date={date}
+      setDate={setDate}
+      entry={entry}
+    />
+  );
+}
+
+function TodayScreenBody({
   snapshot,
   data,
   uid,
-  now
-}: TodayScreenProps) {
+  today,
+  date,
+  setDate,
+  entry
+}: TodayScreenProps & {
+  today: LocalDate;
+  date: LocalDate;
+  setDate(next: LocalDate): void;
+  entry: DailyEntry | undefined;
+}) {
   const { showToast } = useToast();
-  const today = toLocalDate(now);
-  const [date, setDate] = useState<LocalDate>(today);
   const profile = snapshot.profile!;
-  const entry = snapshot.dailyEntries.find((item) => item.date === date);
 
   const [weightText, setWeightText] = useState(() =>
     entry?.weightKg !== undefined ? String(entry.weightKg) : ""
@@ -82,15 +117,6 @@ export function TodayScreen({
   );
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    setWeightText(entry?.weightKg !== undefined ? String(entry.weightKg) : "");
-    setKcalText(entry?.calories !== undefined ? String(entry.calories) : "");
-    setPText(entry?.proteinGrams !== undefined ? String(entry.proteinGrams) : "");
-    setCText(entry?.carbsGrams !== undefined ? String(entry.carbsGrams) : "");
-    setFText(entry?.fatGrams !== undefined ? String(entry.fatGrams) : "");
-    setErrors([]);
-  }, [date, entry?.updatedAtMs, entry?.weightKg, entry?.calories, entry?.proteinGrams, entry?.carbsGrams, entry?.fatGrams]);
 
   const updateMacroAndAutoKcal = (
     field: "p" | "c" | "f",
@@ -216,7 +242,7 @@ export function TodayScreen({
       ...(proteinGrams !== undefined ? { proteinGrams } : {}),
       ...(carbsGrams !== undefined ? { carbsGrams } : {}),
       ...(fatGrams !== undefined ? { fatGrams } : {}),
-      updatedAtMs: Date.now()
+      updatedAtMs: currentTimestampMs()
     };
 
     const nextErrors = validateDailyEntry(candidate);

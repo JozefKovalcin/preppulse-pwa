@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   bestCompletedSet,
   calculateE1Rm,
@@ -15,7 +15,11 @@ import type {
 } from "../../domain/types";
 import { validateTopSet } from "../../domain/validation";
 import type { TrackerDataSource } from "../../data/trackerData";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
+
+function currentTimestampMs(): number {
+  return Date.now();
+}
 
 interface ExerciseSetTableProps {
   exercise: Exercise;
@@ -51,13 +55,26 @@ function buildInitialDrafts(
     s ? `${s.weightKg}×${s.reps} @${s.rir}` : "—";
 
   if (current && current.sets && current.sets.length > 0) {
-    return current.sets.map((s, idx) => ({
+    const savedRows: SetDraft[] = current.sets.map((s, idx) => ({
       prevText: fmtPrev(prevSets[idx] ?? prevSets.at(-1)),
       weightText: String(s.weightKg),
       repsText: String(s.reps),
       rirText: String(s.rir),
       completed: s.completed !== false
     }));
+    const desiredCount = Math.max(savedRows.length, Math.min(12, targetSets || 0));
+    while (savedRows.length < desiredCount) {
+      const idx = savedRows.length;
+      const ref = prevSets[idx] ?? prevSets.at(-1);
+      savedRows.push({
+        prevText: fmtPrev(ref),
+        weightText: ref ? String(ref.weightKg) : "",
+        repsText: ref ? String(ref.reps) : String(exercise.repMin),
+        rirText: ref ? String(ref.rir) : "2",
+        completed: false
+      });
+    }
+    return savedRows;
   }
 
   if (current) {
@@ -112,7 +129,31 @@ function parseDraftRow(row: SetDraft): WorkingSet | null {
   };
 }
 
-export function ExerciseSetTable({
+export function ExerciseSetTable(props: ExerciseSetTableProps) {
+  const {
+    exercise,
+    selectedDate,
+    topSets
+  } = props;
+  const current = topSets.find(
+    (item) => item.date === selectedDate && item.exerciseId === exercise.id
+  );
+  const latestPrevious = [...topSets]
+    .filter((item) => item.exerciseId === exercise.id && item.date < selectedDate)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  const syncKey = `${selectedDate}__${exercise.id}`;
+
+  return (
+    <ExerciseSetTableBody
+      key={syncKey}
+      {...props}
+      current={current}
+      latestPrevious={latestPrevious}
+    />
+  );
+}
+
+function ExerciseSetTableBody({
   exercise,
   targetSets,
   selectedDate,
@@ -124,16 +165,15 @@ export function ExerciseSetTable({
   data,
   uid,
   onOpenSwap,
-  onSetCompleted
-}: ExerciseSetTableProps) {
+  onSetCompleted,
+  current,
+  latestPrevious
+}: ExerciseSetTableProps & {
+  current: TopSet | undefined;
+  latestPrevious: TopSet | undefined;
+}) {
   const { showToast } = useToast();
   const topSetId = `${selectedDate}__${exercise.id}`;
-  const current = topSets.find(
-    (item) => item.date === selectedDate && item.exerciseId === exercise.id
-  );
-  const latestPrevious = [...topSets]
-    .filter((item) => item.exerciseId === exercise.id && item.date < selectedDate)
-    .sort((a, b) => b.date.localeCompare(a.date))[0];
 
   const [drafts, setDrafts] = useState<SetDraft[]>(() =>
     buildInitialDrafts(current, latestPrevious, exercise, targetSets)
@@ -141,13 +181,6 @@ export function ExerciseSetTable({
   const [note, setNote] = useState(current?.note ?? "");
   const [showNote, setShowNote] = useState(Boolean(current?.note));
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    setDrafts(buildInitialDrafts(current, latestPrevious, exercise, targetSets));
-    setNote(current?.note ?? "");
-    setShowNote(Boolean(current?.note));
-    setError("");
-  }, [selectedDate, exercise.id, targetSets, current?.updatedAtMs, latestPrevious?.updatedAtMs]);
 
   const persistDrafts = async (nextDrafts: SetDraft[], nextNote = note) => {
     const completedRows = nextDrafts.filter((row) => row.completed);
@@ -193,7 +226,7 @@ export function ExerciseSetTable({
       ...(nextNote.trim() ? { note: nextNote.trim() } : {}),
       estimated1RmKg: best.estimated1RmKg,
       sets: workingSets,
-      updatedAtMs: Date.now()
+      updatedAtMs: currentTimestampMs()
     };
 
     const validationErrors = validateTopSet(record);

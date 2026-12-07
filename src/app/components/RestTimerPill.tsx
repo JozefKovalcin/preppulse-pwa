@@ -1,6 +1,6 @@
 import { Timer } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useToast } from "../ui/Toast";
+import { useToast } from "../ui/toastContext";
 
 interface RestTimerPillProps {
   restartTrigger: number;
@@ -13,22 +13,23 @@ function formatClock(totalSeconds: number): string {
   return `${m}:${s}`;
 }
 
-export function RestTimerPill({
-  restartTrigger,
-  defaultSeconds = 120
-}: RestTimerPillProps) {
+function RestTimerInner({
+  presetSec,
+  initiallyRunning,
+  onCyclePreset
+}: {
+  presetSec: number;
+  initiallyRunning: boolean;
+  onCyclePreset(): void;
+}) {
   const { showToast } = useToast();
-  const [presetSec, setPresetSec] = useState(defaultSeconds);
-  const [secondsLeft, setSecondsLeft] = useState(defaultSeconds);
-  const [running, setRunning] = useState(false);
+  const [secondsLeft, setSecondsLeft] = useState(presetSec);
+  const [running, setRunning] = useState(initiallyRunning);
   const showToastRef = useRef(showToast);
-  showToastRef.current = showToast;
 
   useEffect(() => {
-    if (restartTrigger === 0) return;
-    setSecondsLeft(presetSec);
-    setRunning(true);
-  }, [restartTrigger, presetSec]);
+    showToastRef.current = showToast;
+  }, [showToast]);
 
   useEffect(() => {
     if (!running) return;
@@ -55,13 +56,6 @@ export function RestTimerPill({
     }
   };
 
-  const cyclePreset = () => {
-    const next = presetSec === 90 ? 120 : presetSec === 120 ? 180 : 90;
-    setPresetSec(next);
-    setSecondsLeft(next);
-    setRunning(false);
-  };
-
   return (
     <div style={{ display: "inline-flex", alignItems: "center", gap: 4, flexShrink: 0 }}>
       <button
@@ -69,12 +63,35 @@ export function RestTimerPill({
         className={`rest-timer-btn ${running ? "running" : ""}`}
         aria-label={running ? "Zastaviť časovač prestávky" : "Spustiť časovač prestávky"}
         onClick={handleClick}
-        onDoubleClick={cyclePreset}
+        onDoubleClick={onCyclePreset}
         title="Ťukni pre štart/reset prestávky"
       >
         <Timer size={15} aria-hidden="true" />
         <span>{formatClock(secondsLeft)}</span>
       </button>
     </div>
+  );
+}
+
+export function RestTimerPill({
+  restartTrigger,
+  defaultSeconds = 120
+}: RestTimerPillProps) {
+  const [presetSec, setPresetSec] = useState(defaultSeconds);
+  const [presetCycleKey, setPresetCycleKey] = useState(0);
+
+  const cyclePreset = () => {
+    const next = presetSec === 90 ? 120 : presetSec === 120 ? 180 : 90;
+    setPresetSec(next);
+    setPresetCycleKey((k) => k + 1);
+  };
+
+  return (
+    <RestTimerInner
+      key={`${restartTrigger}-${presetCycleKey}`}
+      presetSec={presetSec}
+      initiallyRunning={restartTrigger > 0 && presetCycleKey === 0}
+      onCyclePreset={cyclePreset}
+    />
   );
 }

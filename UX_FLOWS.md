@@ -1,132 +1,75 @@
 # UX_FLOWS.md
 
-## Daily logging flow
+Interaction flows for **PrepPulse** (`schemaVersion: 3`).
+
+## 1. Daily target & 10-second evening log (`Dnes`)
 
 Goal:
-User should save today's core data quickly and confidently.
+Show the unified daily calorie and macro target (same target every day) and let the user record their end-of-day totals from *Kalorické Tabuľky* in under 10 seconds.
 
-Primary fields:
+Primary fields (5 inputs only + date selector):
 
-* body weight,
-* waist,
-* calories,
-* sleep score,
-* readiness score,
-* training quality score on training days.
+* `Ranná váha (kg)`
+* `Kalórie spolu (kcal)`
+* `Proteín (g)`
+* `Sacharidy (g)`
+* `Tuky (g)`
 
 UX requirements:
 
-* show today's target calories/macros clearly,
-* show whether today is training/rest day,
-* allow switching day type,
-* allow copying previous day calories,
-* use steppers for frequent numeric edits,
-* show missing data/completeness,
-* show clear save success/error message.
+* Display live calorie progress ring and P/S/T progress bars against `dailyTargets`, plus rolling Adaptive TDEE when enough data exists.
+* Typing P/S/T auto-calculates `Kalórie spolu = round(P*4 + S*4 + T*9)` while still allowing manual calorie override or logging calories without macros.
+* Provide 1-click `↺ Včerajšok` to pre-fill yesterday's intake.
+* Allow selecting a past date (`<= today`) to backfill or edit historical entries, with a quick button back to today.
+* Confirm saves via non-blocking Toast and clear validation alerts on out-of-range numbers.
 
-Success state:
-
-* user knows the day was saved,
-* user knows which recorded values are used by the current recommendation,
-* user can move to training quickly if today is a training day.
-
-## Rolling recommendation flow
+## 2. Evidence-based phase coach flow (`Dnes`)
 
 Goal:
-User should always see the safest next step supported by the values recorded so far, without waiting for a fixed calendar block.
+Provide safe, science-backed calorie adjustments across `Cut`, `Lean Bulk`, and `Maintenance` without ever changing targets silently.
 
 UX requirements:
 
-* evaluate a rolling window after each saved entry,
-* show the exact date range and counts used,
-* show data quality as low, medium, or high plus a numeric score,
-* show the adaptive TDEE estimate as a range when available,
-* label provisional recommendations clearly,
-* explain holds caused by low adherence, a recent target change, or a water-weight event,
-* require explicit acceptance before changing targets,
-* show the engine and configuration version used for the result.
+* Compute 14-day OLS linear regression (`hlavné tempo`), 7v7 short-term rate, and 21-day check rate anchored to the latest recorded entry (`<= today`).
+* Enforce safety guards in priority order: RED-S warning pause, stale data (`> 7d`), water fluctuation pause, minimum data requirement (`>= 4` weights & `>= 5` calorie days in each of the last two weeks), 7-day rejected-decision cooldown, `< 14d` target-change stabilization window, week-to-week intake shift (`>= 100 kcal`), and `10%` target adherence guard (with emergency fast-loss override in `Cut`).
+* In `Cut`, request a 1-click weekly recovery check (`Regenerácia OK` vs. `Horšia / pád sily`) before recommending a deeper deficit.
+* Respect `calorieFloorKcal` and preserve protein/fat minimums when adjusting carbs.
+* Require explicit user confirmation (`Upraviť cieľ na X kcal` vs. `Ponechať aktuálny`).
 
-Success state:
-
-* missing data produces a concrete logging next step,
-* sufficient data produces an increase, decrease, or hold recommendation,
-* the recommendation can be audited later from its stored metrics and versions.
-
-## Training logging flow
+## 3. RP Hypertrophy-style training flow (`Tréning`)
 
 Goal:
-User should know before saving whether the set is an improvement.
-
-Primary fields:
-
-* exercise,
-* weight,
-* reps,
-* RIR.
+Eliminate gym scrolling and friction with 1-tap workout templates, horizontal exercise pills, instant set check-ins, and fast exercise swapping.
 
 UX requirements:
 
-* show selected exercise clearly,
-* show previous best and second best top set,
-* show live e1RM,
-* show live delta versus previous best,
-* make PR/new-best state visually obvious,
-* after saving, show clear status.
+* Never block logging with a weekday rest-day gate.
+* Pre-select and badge the next template in cyclic rotation (`Na rade`) based on the last completed workout's `templateId`, while allowing 1-tap switch to any template or past date.
+* Show horizontal pills for the active workout's exercises (`1. Bench Press ✓`) alongside a compact auto-starting rest timer (`1:30 / 2:00 / 3:00`).
+* Render one active exercise card at a time with pre-filled values from the previous session, `1..12` sets (`+ Pridať sériu` / `− Odobrať sériu`), and 1-tap `✓` set completion that immediately persists `TopSet` (or deletes `TopSet` if all sets are unchecked).
+* Show a phase-aware strength banner comparing the **best completed set** against both the previous session and `phaseStartedAtDate` baseline (in `Cut`, maintained strength renders green `Sila udržaná`).
+* Provide a slide-up `ExerciseSwapSheet` with diacritic-insensitive search, muscle-group filter pills, inline custom exercise creation, and scope toggle (`Iba dnes` vs. `Uložiť aj do šablóny`).
 
-Success states:
-
-* new PR,
-* improvement,
-* similar performance,
-* performance drop,
-* not enough comparison data.
-
-## Progress flow
+## 4. Phase progress flow (`Progres`)
 
 Goal:
-User should understand trend direction without overthinking.
+Make body-weight pace and relative/phase strength immediately legible.
 
 Primary views:
 
-* body weight trend,
-* waist trend,
-* calories/adherence,
-* strength trend.
+* 3 Bento KPI cards: `14d regresia`, `7v7 priemer`, and `Relat. sila` (`e1RM / váha`),
+* Range selector (`14 dní`, `30 dní`, `90 dní`, `Všetko`) + exercise selector,
+* Interactive SVG charts for bodyweight (+ 7-day moving average), best-set exercise `e1RM`, and daily calorie intake,
+* Per-exercise phase strength summary and Evidence-Based Phase Reference bands.
 
-UX requirements:
-
-* important values must be large,
-* trend color must reflect meaning,
-* charts must have readable labels,
-* selected data point should show exact value,
-* empty states should explain what data is missing.
-
-## Settings flow
+## 5. Profile, Denník & PrepPilot import flow (`Profil`)
 
 Goal:
-User should manage setup without accidental destructive changes.
+Centralize phase setup, template/exercise management, historical log editing, and safe PrepPilot / JSON data portability.
 
-Settings sections:
+Sections & requirements:
 
-* Profile,
-* Exercises,
-* Training week,
-* Data,
-* Cloud/demo state.
-
-Profile setup includes:
-
-* training experience,
-* optional measured RMR or equation inputs,
-* activity factor,
-* protein and fat grams per kilogram,
-* training-day calorie premium,
-* recent creatine or large carbohydrate-change dates.
-
-UX requirements:
-
-* destructive actions require confirmation,
-* archived exercises should be understandable,
-* export/import actions should explain scope,
-* cloud mode should not allow unsafe bulk overwrite unless explicitly designed and tested.
-* saving the profile must not silently replace calorie targets; applying the initial estimate requires a separate opt-in.
+* **Fáza a výživa:** Switch `Cut / Lean Bulk / Maintenance` + scientific preset (updating `phaseStartedAtDate` on phase change with an explicit notice), edit unified daily targets & `calorieFloorKcal`, optionally preview RMR/TDEE estimates (`Použiť vypočítané ciele` pre-fills without silently saving), and toggle `waterFluctuation` / `redWarningSigns`.
+* **Import a export:** Single file upload accepting `PrepPilot.html`, `PrepPilot-data.csv`, or `.json` backups. Always display a record-count confirmation summary (`Zlúčiť dáta` / `Zrušiť`, plus `Nahradiť všetko` option for local Offline JSON) before writing; cloud imports always use batched merge/upsert without deleting unrelated collections.
+* **Denník záznamov:** Chronological table (`Dátum, kg, kcal, P, S, T`) with `Upraviť` (jumps to `Dnes` on that date) and `Zmazať`.
+* **Šablóny, cviky, vzhľad a účet:** Add, rename, reorder, or delete workout templates; add or archive exercises; switch theme (`Tmavá / Svetlá / Systém`); merge local Offline data into Google Cloud when available; reset local data (with confirmation) or sign out.

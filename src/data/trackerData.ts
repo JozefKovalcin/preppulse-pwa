@@ -259,7 +259,20 @@ function mapRecommendation(
       windowStart: value.windowStart,
       windowEnd: value.windowEnd,
       status: value.status,
-      action: text(value.action) ? value.action : "none",
+      action: (
+        [
+          "increase",
+          "decrease",
+          "hold",
+          "increase_all",
+          "increase_training",
+          "increase_rest",
+          "decrease_all",
+          "none"
+        ] as const
+      ).includes(value.action as StoredRecommendation["action"])
+        ? (value.action as StoredRecommendation["action"])
+        : "none",
       calorieDelta: delta,
       calorieDeltaTraining: delta,
       calorieDeltaRest: delta,

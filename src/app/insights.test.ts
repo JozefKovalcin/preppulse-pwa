@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CALIBRATION_PROFILE } from "../domain/defaults";
 import { calculateE1Rm, workoutE1Rm } from "../domain/performance";
 import type { DailyEntry, LocalDate, TopSet, TrackerProfile, TrainingDayPlan } from "../domain/types";
 import type { TrackerSnapshot } from "../data/trackerData";
@@ -11,7 +12,9 @@ import {
 } from "./insights";
 
 const profile: TrackerProfile = {
+  ...CALIBRATION_PROFILE,
   startDate: "2026-06-19",
+  phaseStartedAtDate: "2026-06-19",
   startingWeightKg: 81.4,
   trainingCalories: 2900,
   restCalories: 2700,
@@ -37,6 +40,7 @@ function snapshot(entries: DailyEntry[]): TrackerSnapshot {
     dailyEntries: entries,
     exercises: [],
     trainingDays,
+    workoutTemplates: [],
     topSets: [],
     targets: [{
       id: profile.startDate,

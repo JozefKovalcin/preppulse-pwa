@@ -1,0 +1,1085 @@
+import { useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { COACHING_ENGINE_VERSION } from "../../domain/coachingEngine";
+import { formatSlovakDate } from "../../domain/date";
+import { estimatePhaseInitialTargets } from "../../domain/nutrition";
+import {
+  defaultPresetForPhase,
+  PHASE_PRESETS,
+  presetsForPhase,
+  resolveDailyEntryCalories
+} from "../../domain/phasePresets";
+import type {
+  DailyEntry,
+  Exercise,
+  LocalDate,
+  MacroTargets,
+  NutritionPhase,
+  PhasePresetId,
+  TargetPeriod,
+  ThemePreference,
+  TrackerProfile,
+  WorkoutTemplate
+} from "../../domain/types";
+import { validateTrackerProfile } from "../../domain/validation";
+import { DEMO_STORAGE_KEY } from "../../data/demoData";
+import {
+  exportDailyEntriesCsv,
+  parsePrepPilotCsv,
+  parsePrepPilotHtml
+} from "../../data/preppilotImport";
+import type {
+  TrackerDataSource,
+  TrackerSnapshot
+} from "../../data/trackerData";
+import type { Mode } from "../appTypes";
+import { sortExercisesByGroupAndName } from "../exercises";
+import { SyncBadge } from "../ui/SyncBadge";
+import { useToast } from "../ui/toastContext";
+
+function currentTimestampMs(): number {
+  return Date.now();
+}
+
+interface ProfileScreenProps {
+  snapshot: TrackerSnapshot;
+  data: TrackerDataSource;
+  uid: string;
+  mode: Mode;
+  today: LocalDate;
+  theme: ThemePreference;
+  onThemeChange(next: ThemePreference): void;
+  onEditDay(date: LocalDate): void;
+  onSignOut(): void;
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function parseNum(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const val = Number(trimmed.replace(",", "."));
+  return Number.isFinite(val) ? val : undefined;
+}
+
+export function ProfileScreen(props: ProfileScreenProps) {
+  const p = props.snapshot.profile!;
+  const profileSyncKey = [
+    p.phase,
+    p.preset,
+    p.dailyTargets.calories,
+    p.dailyTargets.proteinGrams,
+    p.dailyTargets.carbsGrams,
+    p.dailyTargets.fatGrams,
+    p.calorieFloorKcal,
+    p.sexForEquation ?? "",
+    p.ageYears ?? "",
+    p.heightCm ?? "",
+    p.bodyFatPercent ?? "",
+    p.experienceYears ?? "",
+    p.activityFactor ?? "",
+    String(Boolean(p.waterFluctuation)),
+    String(Boolean(p.redWarningSigns))
+  ].join("|");
+
+  return <ProfileScreenBody key={profileSyncKey} {...props} />;
+}
+
+function ProfileScreenBody({
+  snapshot,
+  data,
+  uid,
+  mode,
+  today,
+  theme,
+  onThemeChange,
+  onEditDay,
+  onSignOut
+}: ProfileScreenProps) {
+  const { showToast } = useToast();
+  const profile = snapshot.profile!;
+
+  const [phase, setPhase] = useState<NutritionPhase>(profile.phase);
+  const [preset, setPreset] = useState<PhasePresetId>(profile.preset);
+  const [calories, setCalories] = useState(String(profile.dailyTargets.calories));
+  const [protein, setProtein] = useState(String(profile.dailyTargets.proteinGrams));
+  const [carbs, setCarbs] = useState(String(Math.round(profile.dailyTargets.carbsGrams)));
+  const [fat, setFat] = useState(String(profile.dailyTargets.fatGrams));
+  const [floor, setFloor] = useState(String(profile.calorieFloorKcal));
+  const [sex, setSex] = useState(profile.sexForEquation ?? "");
+  const [age, setAge] = useState(profile.ageYears !== undefined ? String(profile.ageYears) : "");
+  const [height, setHeight] = useState(profile.heightCm !== undefined ? String(profile.heightCm) : "");
+  const [bodyFat, setBodyFat] = useState(
+    profile.bodyFatPercent !== undefined ? String(profile.bodyFatPercent) : ""
+  );
+  const [experienceYears, setExperienceYears] = useState(
+    profile.experienceYears !== undefined ? String(profile.experienceYears) : ""
+  );
+  const [activityFactor, setActivityFactor] = useState(
+    String(profile.activityFactor ?? 1.55)
+  );
+  const [waterFluctuation, setWaterFluctuation] = useState(
+    Boolean(profile.waterFluctuation)
+  );
+  const [redWarningSigns, setRedWarningSigns] = useState(
+    Boolean(profile.redWarningSigns)
+  );
+  const [profileErrors, setProfileErrors] = useState<string[]>([]);
+  const [savingProfile, setSavingProfile] = useState(false);
+
+  // Template & Exercise management
+  const [newTemplateName, setNewTemplateName] = useState("");
+  const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
+  const [editingTemplateName, setEditingTemplateName] = useState("");
+  const [newExName, setNewExName] = useState("");
+  const [newExGroup, setNewExGroup] = useState("Hrudník");
+  const [importStatus, setImportStatus] = useState("");
+  const [pendingImport, setPendingImport] = useState<
+    | {
+        kind: "html" | "csv";
+        fileName: string;
+        entries: DailyEntry[];
+        profilePatch?: Partial<TrackerProfile>;
+      }
+    | {
+        kind: "json";
+        fileName: string;
+        payload: unknown;
+        recordCount: number;
+      }
+    | null
+  >(null);
+
+  const latestWeight =
+    [...snapshot.dailyEntries]
+      .filter((e) => e.weightKg !== undefined && e.date <= today)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .at(-1)?.weightKg ?? profile.startingWeightKg;
+
+  const selectPhase = (nextPhase: NutritionPhase) => {
+    setPhase(nextPhase);
+    if (PHASE_PRESETS[preset]?.phase !== nextPhase) {
+      setPreset(defaultPresetForPhase(nextPhase));
+    }
+  };
+
+  const draftProfileForEstimate = useMemo<TrackerProfile>(
+    () => ({
+      ...profile,
+      phase,
+      preset,
+      calorieFloorKcal: parseNum(floor) ?? 1400,
+      ...(sex === "male" || sex === "female" ? { sexForEquation: sex } : {}),
+      ...(parseNum(age) !== undefined ? { ageYears: Math.round(parseNum(age)!) } : {}),
+      ...(parseNum(height) !== undefined ? { heightCm: parseNum(height)! } : {}),
+      ...(parseNum(bodyFat) !== undefined ? { bodyFatPercent: parseNum(bodyFat)! } : {}),
+      ...(parseNum(experienceYears) !== undefined
+        ? { experienceYears: parseNum(experienceYears)! }
+        : {}),
+      activityFactor: parseNum(activityFactor) ?? 1.55
+    }),
+    [activityFactor, age, bodyFat, experienceYears, floor, height, phase, preset, profile, sex]
+  );
+
+  const initialEstimate = useMemo(
+    () => estimatePhaseInitialTargets(draftProfileForEstimate, latestWeight),
+    [draftProfileForEstimate, latestWeight]
+  );
+
+  const applyEstimatedTargetsToForm = () => {
+    if (!initialEstimate) return;
+    setCalories(String(initialEstimate.dailyTargets.calories));
+    setProtein(String(initialEstimate.dailyTargets.proteinGrams));
+    setCarbs(String(initialEstimate.dailyTargets.carbsGrams));
+    setFat(String(initialEstimate.dailyTargets.fatGrams));
+    showToast("Vypočítané ciele predvyplnené – potvrď uložením profilu");
+  };
+
+  const handleSaveProfile = async (event: FormEvent) => {
+    event.preventDefault();
+    const dailyTargets: MacroTargets = {
+      calories: Math.round(parseNum(calories) ?? 0),
+      proteinGrams: Math.round(parseNum(protein) ?? 0),
+      carbsGrams: Math.max(0, Math.round(parseNum(carbs) ?? 0)),
+      fatGrams: Math.round(parseNum(fat) ?? 0)
+    };
+    const phaseChanged = phase !== profile.phase;
+    const targetsChanged =
+      dailyTargets.calories !== profile.dailyTargets.calories ||
+      dailyTargets.proteinGrams !== profile.dailyTargets.proteinGrams ||
+      dailyTargets.carbsGrams !== Math.round(profile.dailyTargets.carbsGrams) ||
+      dailyTargets.fatGrams !== profile.dailyTargets.fatGrams;
+
+    const nextProfile: TrackerProfile = {
+      ...profile,
+      schemaVersion: 3,
+      phase,
+      preset,
+      phaseStartedAtDate: phaseChanged ? today : profile.phaseStartedAtDate,
+      dailyTargets,
+      calorieFloorKcal: Math.round(parseNum(floor) ?? 1400),
+      waterFluctuation,
+      redWarningSigns,
+      sexForEquation: sex === "male" || sex === "female" ? sex : undefined,
+      ageYears: parseNum(age) !== undefined ? Math.round(parseNum(age)!) : undefined,
+      heightCm: parseNum(height),
+      bodyFatPercent: parseNum(bodyFat),
+      experienceYears: parseNum(experienceYears),
+      activityFactor: parseNum(activityFactor) ?? 1.55,
+      trainingCalories: dailyTargets.calories,
+      restCalories: dailyTargets.calories,
+      proteinGrams: dailyTargets.proteinGrams,
+      fatGrams: dailyTargets.fatGrams
+    };
+
+    const errs = validateTrackerProfile(nextProfile);
+    setProfileErrors(errs);
+    if (errs.length > 0) return;
+
+    let nextTargetPeriod: TargetPeriod | undefined;
+    if (phaseChanged || targetsChanged) {
+      nextTargetPeriod = {
+        id: `${today}-${currentTimestampMs().toString(36)}`,
+        effectiveDate: today,
+        daily: dailyTargets,
+        phase,
+        training: dailyTargets,
+        rest: dailyTargets,
+        reason: phaseChanged ? `Prepnutie fázy na ${phase}` : "Manuálna úprava cieľov",
+        createdAtMs: currentTimestampMs(),
+        engineVersion: COACHING_ENGINE_VERSION,
+        configVersion: preset,
+        averageCalories: dailyTargets.calories,
+        source: phaseChanged ? "phase_switch" : "manual"
+      };
+    }
+
+    setSavingProfile(true);
+    try {
+      await data.saveProfile(uid, nextProfile, nextTargetPeriod);
+      showToast("Profil a nastavenia fázy uložené ✓");
+    } catch (err) {
+      setProfileErrors([
+        err instanceof Error ? err.message : "Profil sa nepodarilo uložiť."
+      ]);
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleFileImport = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setImportStatus("");
+    setPendingImport(null);
+    try {
+      const content = await file.text();
+      const lower = file.name.toLowerCase();
+
+      if (lower.endsWith(".html") || lower.endsWith(".htm") || content.includes("preppilot-portable")) {
+        const parsed = parsePrepPilotHtml(content, today);
+        setPendingImport({
+          kind: "html",
+          fileName: file.name,
+          entries: parsed.entries,
+          profilePatch: parsed.profilePatch
+        });
+      } else if (lower.endsWith(".csv")) {
+        const parsed = parsePrepPilotCsv(content, today);
+        setPendingImport({
+          kind: "csv",
+          fileName: file.name,
+          entries: parsed.entries
+        });
+      } else {
+        const payload = JSON.parse(content) as Record<string, unknown>;
+        const recordCount = Array.isArray(payload.dailyEntries)
+          ? payload.dailyEntries.length
+          : 0;
+        setPendingImport({
+          kind: "json",
+          fileName: file.name,
+          payload,
+          recordCount
+        });
+      }
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "Neznáma chyba.";
+      setImportStatus(`Import zlyhal: ${detail}`);
+      showToast(`Import zlyhal: ${detail}`, "error");
+    } finally {
+      event.target.value = "";
+    }
+  };
+
+  const confirmPendingImport = async (importMode: "merge" | "replace" = "merge") => {
+    if (!pendingImport) return;
+    const current = pendingImport;
+    setPendingImport(null);
+    try {
+      if (current.kind === "html") {
+        const res = await data.mergeDailyEntries(
+          uid,
+          current.entries,
+          current.profilePatch
+        );
+        const msg = `Importovaných ${res.imported} záznamov z PrepPilot HTML ✓`;
+        setImportStatus(msg);
+        showToast(msg);
+      } else if (current.kind === "csv") {
+        const res = await data.mergeDailyEntries(uid, current.entries);
+        const msg = `Importovaných ${res.imported} záznamov z CSV ✓`;
+        setImportStatus(msg);
+        showToast(msg);
+      } else if (current.kind === "json") {
+        await data.importAll?.(uid, current.payload, { mode: importMode });
+        const msg = "JSON záloha úspešne naimportovaná ✓";
+        setImportStatus(msg);
+        showToast(msg);
+      }
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "Neznáma chyba.";
+      setImportStatus(`Import zlyhal: ${detail}`);
+      showToast(`Import zlyhal: ${detail}`, "error");
+    }
+  };
+
+  const handleExportCsv = () => {
+    const csv = exportDailyEntriesCsv(snapshot.dailyEntries);
+    downloadBlob(
+      new Blob([csv], { type: "text/csv;charset=utf-8" }),
+      `preppulse-dennik-${today}.csv`
+    );
+    showToast("CSV denník pripravený na stiahnutie");
+  };
+
+  const handleExportJson = async () => {
+    const payload = await data.exportAll(uid);
+    downloadBlob(
+      new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }),
+      `preppulse-export-${today}.json`
+    );
+    showToast("JSON záloha pripravená na stiahnutie");
+  };
+
+  const mergeLocalDemoToCloud = async () => {
+    const raw = localStorage.getItem(DEMO_STORAGE_KEY);
+    if (!raw || !data.importAll) return;
+    try {
+      await data.importAll(uid, JSON.parse(raw), { mode: "merge" });
+      showToast("Lokálne záznamy zlúčené do Google účtu ✓");
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : "Zlúčenie zlyhalo",
+        "error"
+      );
+    }
+  };
+
+  const addTemplate = async () => {
+    if (!newTemplateName.trim()) return;
+    const slug = newTemplateName
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const firstEx = snapshot.exercises.find((e) => !e.archivedAtMs);
+    const nowMs = currentTimestampMs();
+    const tpl: WorkoutTemplate = {
+      id: `${slug || "sablona"}-${nowMs.toString(36)}`,
+      name: newTemplateName.trim(),
+      order: snapshot.workoutTemplates.length,
+      exercises: firstEx ? [{ exerciseId: firstEx.id, targetSets: 3 }] : [],
+      updatedAtMs: nowMs
+    };
+    await data.saveWorkoutTemplate(uid, tpl);
+    setNewTemplateName("");
+    showToast(`Šablóna „${tpl.name}“ vytvorená`);
+  };
+
+  const saveTemplateRename = async (tpl: WorkoutTemplate) => {
+    const trimmed = editingTemplateName.trim();
+    if (!trimmed) return;
+    await data.saveWorkoutTemplate(uid, {
+      ...tpl,
+      name: trimmed,
+      updatedAtMs: currentTimestampMs()
+    });
+    setEditingTemplateId(null);
+    setEditingTemplateName("");
+    showToast(`Šablóna premenovaná na „${trimmed}“`);
+  };
+
+  const moveTemplate = async (index: number, direction: -1 | 1) => {
+    const swapIndex = index + direction;
+    if (swapIndex < 0 || swapIndex >= activeTemplates.length) return;
+    const reordered = [...activeTemplates];
+    const [picked] = reordered.splice(index, 1);
+    reordered.splice(swapIndex, 0, picked);
+    const baseNow = currentTimestampMs();
+    await Promise.all(
+      reordered.map((item, order) =>
+        data.saveWorkoutTemplate(uid, {
+          ...item,
+          order,
+          updatedAtMs: baseNow + order
+        })
+      )
+    );
+    showToast("Poradie šablón upravené");
+  };
+
+  const addExercise = async () => {
+    if (!newExName.trim()) return;
+    const slug = newExName
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const ex: Exercise = {
+      id: `${slug || "cvik"}-${currentTimestampMs().toString(36)}`,
+      name: newExName.trim(),
+      muscleGroup: newExGroup.trim() || "Iné",
+      repMin: 8,
+      repMax: 12,
+      isMain: true
+    };
+    await data.saveExercise(uid, ex);
+    setNewExName("");
+    showToast(`Cvik „${ex.name}“ pridaný`);
+  };
+
+  const activeExercises = sortExercisesByGroupAndName(
+    snapshot.exercises.filter((e) => !e.archivedAtMs)
+  );
+  const activeTemplates = [...snapshot.workoutTemplates]
+    .filter((t) => !t.archivedAtMs)
+    .sort((a, b) => a.order - b.order);
+  const reverseEntries = [...snapshot.dailyEntries].sort((a, b) =>
+    b.date.localeCompare(a.date)
+  );
+  const hasLocalDemoBackup =
+    mode === "cloud" && Boolean(localStorage.getItem(DEMO_STORAGE_KEY));
+
+  return (
+    <div className="screen">
+      <header className="screen-header">
+        <div>
+          <h1>Profil &amp; Dáta</h1>
+          <p className="screen-subtitle">
+            {mode === "demo" ? "Lokálny Offline režim" : "Synchronizované cez Google"}
+          </p>
+        </div>
+        <SyncBadge />
+      </header>
+
+      {/* 1. Phase, Scientific Preset & Daily Targets */}
+      <form
+        className="card-glass panel"
+        style={{ display: "grid", gap: 14 }}
+        onSubmit={(e) => void handleSaveProfile(e)}
+        noValidate
+      >
+        <div>
+          <span className="eyebrow">Fáza a výživa</span>
+          <h2>Režim postavy a denný cieľ</h2>
+        </div>
+
+        <div
+          className="segmented-group"
+          role="group"
+          aria-label="Aktívna fáza"
+          style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", width: "100%" }}
+        >
+          <button
+            type="button"
+            className={phase === "cut" ? "active" : ""}
+            onClick={() => selectPhase("cut")}
+          >
+            Cut
+          </button>
+          <button
+            type="button"
+            className={phase === "lean_bulk" ? "active" : ""}
+            onClick={() => selectPhase("lean_bulk")}
+          >
+            Lean Bulk
+          </button>
+          <button
+            type="button"
+            className={phase === "maintenance" ? "active" : ""}
+            onClick={() => selectPhase("maintenance")}
+          >
+            Maintenance
+          </button>
+        </div>
+
+        {phase !== profile.phase && (
+          <div className="science-band-item" role="note">
+            <small style={{ color: "var(--accent-text)" }}>
+              Prepnutie fázy posunie začiatok novej fázy na dnešok (
+              {formatSlovakDate(today)}) a prepočíta referenčnú silu.
+            </small>
+          </div>
+        )}
+
+        <label htmlFor="prof-preset">
+          <span>Vedecké odporúčané pásmo (podľa štúdií)</span>
+          <select
+            id="prof-preset"
+            value={preset}
+            onChange={(e) => setPreset(e.target.value as PhasePresetId)}
+          >
+            {presetsForPhase(phase).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label} ({p.rateRangePctPerWeek[0]} až {p.rateRangePctPerWeek[1]} %/týž.)
+              </option>
+            ))}
+          </select>
+          <small>{PHASE_PRESETS[preset]?.citations}</small>
+        </label>
+
+        <div className="grid-2">
+          <label htmlFor="prof-kcal">
+            <span>Denný cieľ kcal (každý deň)</span>
+            <input
+              id="prof-kcal"
+              type="number"
+              value={calories}
+              onChange={(e) => setCalories(e.target.value)}
+            />
+          </label>
+          <label htmlFor="prof-floor">
+            <span>Stop hranica kcal</span>
+            <input
+              id="prof-floor"
+              type="number"
+              value={floor}
+              onChange={(e) => setFloor(e.target.value)}
+            />
+          </label>
+        </div>
+
+        <div className="grid-3">
+          <label htmlFor="prof-p">
+            <span className="label-p">Proteín (g)</span>
+            <input
+              id="prof-p"
+              type="number"
+              value={protein}
+              onChange={(e) => setProtein(e.target.value)}
+            />
+          </label>
+          <label htmlFor="prof-c">
+            <span className="label-c">Sacharidy (g)</span>
+            <input
+              id="prof-c"
+              type="number"
+              value={carbs}
+              onChange={(e) => setCarbs(e.target.value)}
+            />
+          </label>
+          <label htmlFor="prof-f">
+            <span className="label-f">Tuky (g)</span>
+            <input
+              id="prof-f"
+              type="number"
+              value={fat}
+              onChange={(e) => setFat(e.target.value)}
+            />
+          </label>
+        </div>
+
+        <details>
+          <summary style={{ cursor: "pointer", fontSize: "0.82rem", fontWeight: 700, color: "var(--muted)", padding: "6px 0" }}>
+            Voliteľné údaje a kalkulačka počiatočného TDEE
+          </summary>
+          <div style={{ display: "grid", gap: 10, paddingTop: 10 }}>
+            <div className="grid-2">
+              <label htmlFor="prof-sex">
+                <span>Pohlavie</span>
+                <select id="prof-sex" value={sex} onChange={(e) => setSex(e.target.value)}>
+                  <option value="">Neuvedené</option>
+                  <option value="male">Muž</option>
+                  <option value="female">Žena</option>
+                </select>
+              </label>
+              <label htmlFor="prof-age">
+                <span>Vek</span>
+                <input id="prof-age" type="number" value={age} onChange={(e) => setAge(e.target.value)} />
+              </label>
+              <label htmlFor="prof-height">
+                <span>Výška (cm)</span>
+                <input id="prof-height" type="number" value={height} onChange={(e) => setHeight(e.target.value)} />
+              </label>
+              <label htmlFor="prof-bf">
+                <span>Odhad tuku (%)</span>
+                <input id="prof-bf" type="number" step="0.5" value={bodyFat} onChange={(e) => setBodyFat(e.target.value)} />
+              </label>
+              <label htmlFor="prof-exp">
+                <span>Roky tréningu</span>
+                <input id="prof-exp" type="number" step="0.5" value={experienceYears} onChange={(e) => setExperienceYears(e.target.value)} />
+              </label>
+              <label htmlFor="prof-act">
+                <span>Faktor aktivity</span>
+                <input id="prof-act" type="number" step="0.05" value={activityFactor} onChange={(e) => setActivityFactor(e.target.value)} />
+              </label>
+            </div>
+
+            {initialEstimate && (
+              <div className="science-band-item" style={{ flexWrap: "wrap" }}>
+                <div>
+                  <strong style={{ fontSize: "0.82rem" }}>
+                    Odhad TDEE: ~{initialEstimate.tdeeKcal} kcal → návrh{" "}
+                    {initialEstimate.dailyTargets.calories} kcal
+                  </strong>
+                  <small style={{ display: "block" }}>
+                    {initialEstimate.dailyTargets.proteinGrams}P ·{" "}
+                    {initialEstimate.dailyTargets.carbsGrams}S ·{" "}
+                    {initialEstimate.dailyTargets.fatGrams}T
+                  </small>
+                </div>
+                <button
+                  type="button"
+                  className="secondary"
+                  style={{ fontSize: "0.76rem", padding: "8px 12px" }}
+                  onClick={applyEstimatedTargetsToForm}
+                >
+                  Použiť vypočítané ciele
+                </button>
+              </div>
+            )}
+          </div>
+        </details>
+
+        <div style={{ display: "grid", gap: 10 }}>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={waterFluctuation}
+              onChange={(e) => setWaterFluctuation(e.target.checked)}
+            />
+            <span>
+              <strong>Kolísanie vody / kreatín / refeed.</strong> Dočasne pozastaví
+              návrhy na zmenu kalórií.
+            </span>
+          </label>
+          <label className="check-row">
+            <input
+              type="checkbox"
+              checked={redWarningSigns}
+              onChange={(e) => setRedWarningSigns(e.target.checked)}
+            />
+            <span>
+              <strong>Výstražné príznaky (RED-S / silná únava).</strong> Okamžitá
+              bezpečnostná pauza ďalšieho deficitu.
+            </span>
+          </label>
+        </div>
+
+        {profileErrors.length > 0 && (
+          <div className="error" role="alert">
+            {profileErrors.map((err) => (
+              <div key={err}>{err}</div>
+            ))}
+          </div>
+        )}
+
+        <button className="primary" type="submit" disabled={savingProfile}>
+          {savingProfile ? "Ukladám…" : "Uložiť fázu a profil"}
+        </button>
+      </form>
+
+      {/* 2. Import / Export (PrepPilot HTML + CSV + JSON) */}
+      <section className="card-glass panel" style={{ display: "grid", gap: 12 }}>
+        <div>
+          <span className="eyebrow">Zlúčenie dát a zálohy</span>
+          <h2>Import z PrepPilotu a export</h2>
+          <small>
+            Nahraj priamo súbor <strong>PrepPilot.html</strong>,{" "}
+            <strong>PrepPilot-data.csv</strong> alebo JSON zálohu.
+          </small>
+        </div>
+
+        <label
+          htmlFor="unified-file-import"
+          className="secondary"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            minHeight: 48,
+            cursor: "pointer",
+            textAlign: "center"
+          }}
+        >
+          <span>Importovať súbor (.html / .csv / .json)</span>
+          <input
+            id="unified-file-import"
+            aria-label="Importovať súbor"
+            type="file"
+            accept=".html,.htm,.csv,.json,text/html,text/csv,application/json"
+            style={{ display: "none" }}
+            onChange={(e) => void handleFileImport(e)}
+          />
+        </label>
+
+        {pendingImport && (
+          <div
+            className="science-band-item"
+            role="region"
+            aria-label="Potvrdenie importu"
+            style={{ display: "grid", gap: 10 }}
+          >
+            <div>
+              <strong style={{ fontSize: "0.84rem", color: "var(--text-strong)" }}>
+                {pendingImport.kind === "json"
+                  ? `Pripravená JSON záloha (${pendingImport.recordCount} denných záznamov). Zlúčiť do účtu?`
+                  : `Nájdených ${pendingImport.entries.length} záznamov zo súboru ${pendingImport.fileName}. Zlúčiť do účtu?`}
+              </strong>
+              <small style={{ display: "block", marginTop: 2 }}>
+                Existujúce tréningy ostanú zachované; zhodné dátumy sa aktualizujú.
+              </small>
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => void confirmPendingImport("merge")}
+              >
+                Zlúčiť dáta
+              </button>
+              {pendingImport.kind === "json" && mode === "demo" && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => void confirmPendingImport("replace")}
+                >
+                  Nahradiť všetko
+                </button>
+              )}
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setPendingImport(null)}
+              >
+                Zrušiť
+              </button>
+            </div>
+          </div>
+        )}
+
+        {importStatus && (
+          <p
+            role="status"
+            className={importStatus.startsWith("Import zlyhal") ? "error" : "save-success"}
+          >
+            {importStatus}
+          </p>
+        )}
+
+        <div className="grid-2">
+          <button type="button" className="secondary" onClick={handleExportCsv}>
+            Exportovať CSV denník
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => void handleExportJson()}
+          >
+            Exportovať JSON
+          </button>
+        </div>
+      </section>
+
+      {/* 3. Denník záznamov (PrepPilot history table) */}
+      <section className="card-glass panel" style={{ display: "grid", gap: 12 }}>
+        <div className="section-title">
+          <div>
+            <h2>Denník záznamov</h2>
+            <small>{reverseEntries.length} uložených dní</small>
+          </div>
+        </div>
+
+        {reverseEntries.length === 0 ? (
+          <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
+            Zatiaľ žiadne denné záznamy. Zapíš dnešok alebo naimportuj dáta z
+            PrepPilotu.
+          </p>
+        ) : (
+          <div className="table-wrap">
+            <table className="log-table">
+              <thead>
+                <tr>
+                  <th>Dátum</th>
+                  <th>kg</th>
+                  <th>kcal</th>
+                  <th>P</th>
+                  <th>S</th>
+                  <th>T</th>
+                  <th>Akcie</th>
+                </tr>
+              </thead>
+              <tbody>
+                {reverseEntries.slice(0, 60).map((entry) => {
+                  const dateLabel = formatSlovakDate(entry.date);
+                  const resolvedKcal = resolveDailyEntryCalories(entry);
+                  return (
+                    <tr key={entry.date}>
+                      <td>{dateLabel}</td>
+                      <td>{entry.weightKg !== undefined ? entry.weightKg.toFixed(1) : "—"}</td>
+                      <td>{resolvedKcal ?? "—"}</td>
+                      <td>{entry.proteinGrams ?? "—"}</td>
+                      <td>{entry.carbsGrams ?? "—"}</td>
+                      <td>{entry.fatGrams ?? "—"}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="text-button"
+                          aria-label={`Upraviť záznam ${dateLabel}`}
+                          onClick={() => onEditDay(entry.date)}
+                        >
+                          Upraviť
+                        </button>
+                        <button
+                          type="button"
+                          className="text-button danger"
+                          aria-label={`Zmazať záznam ${dateLabel}`}
+                          onClick={() => void data.deleteDailyEntry(uid, entry.date)}
+                        >
+                          Zmazať
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* 4. Workout Templates & Exercise Catalog */}
+      <section className="card-glass panel" style={{ display: "grid", gap: 12 }}>
+        <div>
+          <span className="eyebrow">Tréningový systém</span>
+          <h2>Šablóny a katalóg cvikov</h2>
+        </div>
+
+        <div style={{ display: "flex", gap: 8 }}>
+          <input
+            placeholder="Nová šablóna (napr. Lower B)"
+            value={newTemplateName}
+            onChange={(e) => setNewTemplateName(e.target.value)}
+          />
+          <button
+            type="button"
+            className="primary"
+            disabled={!newTemplateName.trim()}
+            onClick={() => void addTemplate()}
+          >
+            Pridať
+          </button>
+        </div>
+
+        <div style={{ display: "grid", gap: 8 }}>
+          {activeTemplates.map((tpl, idx) => (
+            <div key={tpl.id} className="science-band-item" style={{ flexWrap: "wrap", gap: 8 }}>
+              {editingTemplateId === tpl.id ? (
+                <div style={{ display: "flex", gap: 6, flex: 1, minWidth: 200 }}>
+                  <input
+                    aria-label={`Nový názov šablóny ${tpl.name}`}
+                    value={editingTemplateName}
+                    onChange={(e) => setEditingTemplateName(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => void saveTemplateRename(tpl)}
+                  >
+                    Uložiť
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => setEditingTemplateId(null)}
+                  >
+                    Zrušiť
+                  </button>
+                </div>
+              ) : (
+                <div>
+                  <strong style={{ fontSize: "0.84rem", color: "var(--text-strong)" }}>
+                    {tpl.name}
+                  </strong>
+                  <small style={{ display: "block" }}>
+                    {tpl.exercises.length} cvikov v šablóne
+                  </small>
+                </div>
+              )}
+              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <button
+                  type="button"
+                  className="text-button"
+                  aria-label={`Posunúť šablónu ${tpl.name} vyššie`}
+                  disabled={idx === 0}
+                  onClick={() => void moveTemplate(idx, -1)}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  aria-label={`Posunúť šablónu ${tpl.name} nižšie`}
+                  disabled={idx === activeTemplates.length - 1}
+                  onClick={() => void moveTemplate(idx, 1)}
+                >
+                  ↓
+                </button>
+                {editingTemplateId !== tpl.id && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    aria-label={`Premenovať šablónu ${tpl.name}`}
+                    onClick={() => {
+                      setEditingTemplateId(tpl.id);
+                      setEditingTemplateName(tpl.name);
+                    }}
+                  >
+                    Premenovať
+                  </button>
+                )}
+                {activeTemplates.length > 1 && (
+                  <button
+                    type="button"
+                    className="text-button danger"
+                    aria-label={`Zmazať šablónu ${tpl.name}`}
+                    onClick={() => void data.deleteWorkoutTemplate(uid, tpl.id)}
+                  >
+                    Zmazať
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <details>
+          <summary style={{ cursor: "pointer", fontSize: "0.82rem", fontWeight: 700, color: "var(--muted)", padding: "6px 0" }}>
+            Spravovať katalóg cvikov ({activeExercises.length})
+          </summary>
+          <div style={{ display: "grid", gap: 10, paddingTop: 10 }}>
+            <div className="grid-2">
+              <input
+                placeholder="Názov nového cviku"
+                value={newExName}
+                onChange={(e) => setNewExName(e.target.value)}
+              />
+              <input
+                placeholder="Partia (napr. Chrbát)"
+                value={newExGroup}
+                onChange={(e) => setNewExGroup(e.target.value)}
+              />
+            </div>
+            <button
+              type="button"
+              className="secondary"
+              disabled={!newExName.trim()}
+              onClick={() => void addExercise()}
+            >
+              + Pridať cvik do katalógu
+            </button>
+            <div style={{ display: "grid", gap: 6, maxHeight: 240, overflowY: "auto" }}>
+              {activeExercises.map((ex) => (
+                <div key={ex.id} className="science-band-item" style={{ padding: "8px 12px" }}>
+                  <div>
+                    <strong style={{ fontSize: "0.8rem" }}>{ex.name}</strong>
+                    <small style={{ display: "block" }}>
+                      {ex.muscleGroup} · {ex.repMin}–{ex.repMax} op.
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="text-button danger"
+                    onClick={() =>
+                      void data.saveExercise(uid, {
+                        ...ex,
+                        archivedAtMs: currentTimestampMs()
+                      })
+                    }
+                  >
+                    Archivovať
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </details>
+      </section>
+
+      {/* 5. Theme & Account */}
+      <section className="card-glass panel" style={{ display: "grid", gap: 12 }}>
+        <div className="section-title">
+          <h2>Vzhľad a účet</h2>
+          <div className="segmented-group" role="group" aria-label="Téma vzhľadu">
+            {(
+              [
+                ["dark", "Tmavá"],
+                ["light", "Svetlá"],
+                ["system", "Systém"]
+              ] as Array<[ThemePreference, string]>
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                className={theme === val ? "active" : ""}
+                onClick={() => onThemeChange(val)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {hasLocalDemoBackup && (
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => void mergeLocalDemoToCloud()}
+          >
+            Zlúčiť lokálne Offline dáta do Google účtu
+          </button>
+        )}
+
+        {mode === "demo" && (
+          <button
+            type="button"
+            className="secondary danger"
+            onClick={() => {
+              if (window.confirm("Naozaj vymazať všetky lokálne dáta?")) {
+                data.reset?.();
+                showToast("Lokálne dáta boli zresetované");
+              }
+            }}
+          >
+            Resetovať lokálne dáta
+          </button>
+        )}
+
+        <button type="button" className="text-button danger" onClick={onSignOut}>
+          {mode === "cloud" ? "Odhlásiť sa z Google účtu" : "Späť na výber účtu"}
+        </button>
+      </section>
+    </div>
+  );
+}

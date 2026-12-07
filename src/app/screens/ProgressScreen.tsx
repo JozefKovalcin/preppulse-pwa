@@ -1,131 +1,306 @@
-import { differenceInCalendarDays } from "date-fns";
 import { useState } from "react";
-import { fromLocalDate } from "../../domain/date";
+import { evaluatePhaseCoach } from "../../domain/coachingEngine";
 import {
-  buildDailySeries,
-  buildStrengthSeries,
-  type ProgressPoint,
-  type ProgressRange
-} from "../../domain/progress";
-import {
-  summarizePerformance,
+  summarizePhasePerformance,
   workoutE1Rm
 } from "../../domain/performance";
 import {
-  classifyCalorieAdherence,
-  classifyStrengthTrend,
-  classifyWaistTrend,
-  classifyWeightTrend
+  buildDailySeries,
+  buildStrengthSeries,
+  type ProgressRange
+} from "../../domain/progress";
+import {
+  classifyPhaseStrengthTrend,
+  classifyPhaseWeightTrend
 } from "../../domain/trends";
 import type { LocalDate } from "../../domain/types";
 import type { TrackerSnapshot } from "../../data/trackerData";
 import { LineChart } from "../components/LineChart";
 import { sortExercisesByGroupAndName } from "../exercises";
-import { average, fmt, targetForEntry } from "../helpers";
-import {
-  buildMovingAverageSeries,
-  summarizeTrend
-} from "../insights";
-import { StatCard } from "../ui/StatCard";
+import { buildMovingAverageSeries } from "../insights";
+import { SyncBadge } from "../ui/SyncBadge";
 
 interface ProgressScreenProps {
   snapshot: TrackerSnapshot;
   today: LocalDate;
 }
 
-function pointDelta(points: ProgressPoint[]) {
-  return points.length < 2 ? null : points.at(-1)!.value - points[0].value;
-}
-
-function weekSpan(points: ProgressPoint[]) {
-  if (points.length < 2) return Number.NaN;
-  const days = differenceInCalendarDays(fromLocalDate(points.at(-1)!.date), fromLocalDate(points[0].date));
-  return Math.max(days / 7, 1);
-}
-
-function weeklyDelta(points: ProgressPoint[]) {
-  const delta = pointDelta(points);
-  return delta === null ? Number.NaN : delta / weekSpan(points);
-}
-
-function weeklyWeightChangePct(points: ProgressPoint[]) {
-  const delta = pointDelta(points);
-  const first = points[0]?.value;
-  if (delta === null || !Number.isFinite(first) || first === 0) return Number.NaN;
-  return (delta / first) * 100 / weekSpan(points);
+function fmtSignedPct(value: number | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  const rounded = Math.round(value * 100) / 100;
+  const sign = rounded < 0 ? "−" : rounded > 0 ? "+" : "";
+  return `${sign}${Math.abs(rounded).toLocaleString("sk-SK", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}%`;
 }
 
 export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
-  const [range, setRange] = useState<ProgressRange>(7);
-  const mainExercises = sortExercisesByGroupAndName(
-    snapshot.exercises.filter((exercise) => exercise.isMain && !exercise.archivedAtMs)
+  const [range, setRange] = useState<ProgressRange>(30);
+  const profile = snapshot.profile!;
+
+  const activeExercises = sortExercisesByGroupAndName(
+    snapshot.exercises.filter((ex) => !ex.archivedAtMs)
   );
-  const [exerciseId, setExerciseId] = useState(mainExercises[0]?.id ?? "");
-  const selectedExercise = mainExercises.find((exercise) => exercise.id === exerciseId) ?? mainExercises[0];
-  const weight = buildDailySeries(snapshot.dailyEntries, "weightKg", today, range);
-  const waist = buildDailySeries(snapshot.dailyEntries, "waistCm", today, range);
-  const calories = buildDailySeries(snapshot.dailyEntries, "calories", today, range);
-  const weightAverage = buildMovingAverageSeries(weight, 7);
-  const strength = selectedExercise
+  const [exerciseId, setExerciseId] = useState(activeExercises[0]?.id ?? "");
+  const selectedExercise =
+    activeExercises.find((ex) => ex.id === exerciseId) ?? activeExercises[0];
+
+  const weightPoints = buildDailySeries(
+    snapshot.dailyEntries,
+    "weightKg",
+    today,
+    range
+  );
+  const weightMovingAvg = buildMovingAverageSeries(weightPoints, 7);
+  const caloriePoints = buildDailySeries(
+    snapshot.dailyEntries,
+    "calories",
+    today,
+    range
+  );
+  const strengthPoints = selectedExercise
     ? buildStrengthSeries(snapshot.topSets, selectedExercise.id, today, range)
     : [];
-  const performance = summarizePerformance(snapshot.topSets, today);
-  const calorieAdherence = average(calories.map((point) => {
-    const entry = snapshot.dailyEntries.find((item) => item.date === point.date);
-    if (!entry?.calories) return undefined;
-    const target = targetForEntry(snapshot, entry.date, entry.dayTypeOverride);
-    return Math.abs(entry.calories - target.calories) / target.calories * 100;
-  }));
-  const weightClassification = classifyWeightTrend({
-    weeklyChangePct: weeklyWeightChangePct(weight),
-    targetGainMinPct: snapshot.profile?.targetGainMinPct ?? Number.NaN,
-    targetGainMaxPct: snapshot.profile?.targetGainMaxPct ?? Number.NaN
+
+  const phasePerf = summarizePhasePerformance({
+    sets: snapshot.topSets,
+    dailyEntries: snapshot.dailyEntries,
+    phase: profile.phase,
+    phaseStartedAtDate: profile.phaseStartedAtDate,
+    endDate: today
   });
-  const waistClassification = classifyWaistTrend(weeklyDelta(waist));
-  const calorieClassification = classifyCalorieAdherence(calorieAdherence);
-  const strengthClassification = classifyStrengthTrend(pointDelta(strength) ?? Number.NaN);
-  const rangeLabel = range === "all" ? "Všetky dáta" : `Posledných ${range} dní`;
+
+  const coach = evaluatePhaseCoach({
+    profile,
+    entries: snapshot.dailyEntries,
+    targets: snapshot.targets,
+    repeatedStrengthDecline: phasePerf.repeatedDeclineExerciseIds.length > 0,
+    today
+  });
+
+  const weightTrendClass = classifyPhaseWeightTrend({
+    weeklyChangePct: coach.primaryRatePctPerWeek,
+    targetRangePct: coach.targetRangePct,
+    tolerancePctPoints: coach.tolerancePctPoints
+  });
+
+  const rangeLabel =
+    range === "all" ? "Všetky záznamy" : `Posledných ${range} dní`;
+
   return (
     <div className="screen">
-      <header className="screen-header"><div><p className="eyebrow">{rangeLabel}</p><h1>Progress</h1></div></header>
-      <div className="stats-grid">
-        <StatCard label="Trend hmotnosti" value={summarizeTrend(weight, "kg")} detail={weightAverage.length ? "7-dňový priemer" : "zbieraj merania"} toneClassName={weightClassification.className} badge={weightClassification.badge} />
-        <StatCard label="Trend pásu" value={summarizeTrend(waist, "cm")} detail="nižší pás je lepší signál" toneClassName={waistClassification.className} badge={waistClassification.badge} />
-        <StatCard label="Kalorická presnosť" value={fmt(calorieAdherence, " %")} detail="priemerná odchýlka" toneClassName={calorieClassification.className} badge={calorieClassification.badge} />
-        <StatCard label="Trend sily" value={summarizeTrend(strength, "kg")} detail={`${performance.comparableExercises} porovnaní`} toneClassName={strengthClassification.className} badge={strengthClassification.badge} />
+      <header className="screen-header">
+        <div>
+          <h1>Progres &amp; Fázy</h1>
+          <p className="screen-subtitle">{rangeLabel}</p>
+        </div>
+        <SyncBadge />
+      </header>
+
+      {/* Bento KPIs */}
+      <div className="bento-3">
+        <div className="card-glass bento-card">
+          <span className="bento-label">14d regresia</span>
+          <div className={`bento-val ${weightTrendClass.className}`}>
+            {fmtSignedPct(coach.primaryRatePctPerWeek)}
+          </div>
+          <span className="bento-sub">hlavné tempo</span>
+        </div>
+
+        <div className="card-glass bento-card">
+          <span className="bento-label">7v7 priemer</span>
+          <div className="bento-val">
+            {fmtSignedPct(coach.shortRatePctPerWeek)}
+          </div>
+          <span className="bento-sub">krátkodobé</span>
+        </div>
+
+        <div className="card-glass bento-card">
+          <span className="bento-label">Relat. sila</span>
+          <div
+            className={`bento-val ${
+              phasePerf.relativeStrengthPercent !== null &&
+              phasePerf.relativeStrengthPercent >= -1
+                ? "status-good"
+                : ""
+            }`}
+          >
+            {fmtSignedPct(phasePerf.relativeStrengthPercent)}
+          </div>
+          <span className="bento-sub">e1RM / váha</span>
+        </div>
       </div>
-      <section className="progress-controls">
-        <div className="range-selector" aria-label="Obdobie grafov">
-          {([
-            [7, "7 dní"],
-            [30, "30 dní"],
-            [90, "90 dní"],
-            ["all", "Všetko"]
-          ] as Array<[ProgressRange, string]>).map(([value, label]) => (
-            <button key={value} className={range === value ? "active" : ""} onClick={() => setRange(value)}>{label}</button>
+
+      {/* Controls */}
+      <section className="card-glass panel" style={{ display: "grid", gap: 12 }}>
+        <div
+          className="segmented-group"
+          role="group"
+          aria-label="Obdobie grafov"
+          style={{ width: "100%", display: "grid", gridTemplateColumns: "repeat(4, 1fr)" }}
+        >
+          {(
+            [
+              [14, "14 dní"],
+              [30, "30 dní"],
+              [90, "90 dní"],
+              ["all", "Všetko"]
+            ] as Array<[ProgressRange, string]>
+          ).map(([val, label]) => (
+            <button
+              key={val}
+              type="button"
+              className={range === val ? "active" : ""}
+              onClick={() => setRange(val)}
+            >
+              {label}
+            </button>
           ))}
         </div>
-        <label>Cvik pre graf sily
-          <select aria-label="Cvik pre graf sily" value={selectedExercise?.id ?? ""} onChange={(event) => setExerciseId(event.target.value)}>
-            {mainExercises.map((exercise) => <option key={exercise.id} value={exercise.id}>{exercise.name}</option>)}
-          </select>
-        </label>
+
+        {activeExercises.length > 0 && (
+          <label htmlFor="progress-exercise-select">
+            <span>Cvik pre graf sily</span>
+            <select
+              id="progress-exercise-select"
+              aria-label="Cvik pre graf sily"
+              value={selectedExercise?.id ?? ""}
+              onChange={(e) => setExerciseId(e.target.value)}
+            >
+              {activeExercises.map((ex) => (
+                <option key={ex.id} value={ex.id}>
+                  {ex.name} ({ex.muscleGroup})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </section>
-      <div className="progress-grid chart-grid">
-        <LineChart title="Hmotnosť" ariaLabel="Graf hmotnosti" points={weight} unit=" kg" secondaryPoints={weightAverage} secondaryLabel="7-dňový priemer" deltaClassName={weightClassification.className} yAxisLabel="Hmotnosť (kg)" />
-        <LineChart title="Pás" ariaLabel="Graf pásu" points={waist} unit=" cm" deltaClassName={waistClassification.className} yAxisLabel="Pás (cm)" />
-        <LineChart title="Kalórie" ariaLabel="Graf kalórií" points={calories} unit=" kcal" deltaClassName="trend-neutral" yAxisLabel="Kalórie (kcal)" />
-        <LineChart title={`Sila · ${selectedExercise?.name ?? "vyber cvik"}`} ariaLabel={`Graf sily ${selectedExercise?.name ?? ""}`.trim()} points={strength} unit=" kg" deltaClassName={strengthClassification.className} yAxisLabel="e1RM (kg)" />
-      </div>
-      <section className="panel">
-        <div className="section-title"><div><small>Hlavné cviky</small><h2>Výkon {fmt(performance.overallPercent, " %")}</h2></div><span className="pill">{performance.comparableExercises} porovnaní</span></div>
-        <div className="performance-list">
-          {performance.items.length === 0 && <p>Na porovnanie potrebuješ dva top sety rovnakého cviku.</p>}
-          {performance.items.map((item) => {
-            const exercise = snapshot.exercises.find((row) => row.id === item.exerciseId);
-            const itemClassification = classifyStrengthTrend(item.percentChange);
-            return <div key={item.exerciseId}><span>{exercise?.name ?? item.exerciseId}<small>Priemerné e1RM {workoutE1Rm(item.current).toFixed(1)} kg</small></span><strong className={itemClassification.className}>{item.percentChange >= 0 ? "+" : ""}{item.percentChange.toFixed(1)} %</strong></div>;
-          })}
+
+      <LineChart
+        title="Trend hmotnosti"
+        subtitle={rangeLabel}
+        ariaLabel="Graf hmotnosti"
+        points={weightPoints}
+        secondaryPoints={weightMovingAvg}
+        secondaryLabel="7-dňový trend"
+        unit=" kg"
+        deltaClassName={weightTrendClass.className}
+      />
+
+      {selectedExercise && (
+        <LineChart
+          title={`Sila · ${selectedExercise.name}`}
+          subtitle="Najlepšia séria dňa (e1RM)"
+          ariaLabel={`Graf sily ${selectedExercise.name}`}
+          points={strengthPoints}
+          unit=" kg"
+        />
+      )}
+
+      <LineChart
+        title="Denný príjem kalórií"
+        subtitle={
+          coach.avgKcal14
+            ? `14d priemer: ${Math.round(coach.avgKcal14).toLocaleString("sk-SK")} kcal/deň`
+            : rangeLabel
+        }
+        ariaLabel="Graf kalórií"
+        points={caloriePoints}
+        unit=" kcal"
+      />
+
+      {/* Phase Strength Overview */}
+      <section className="card-glass panel" style={{ display: "grid", gap: 12 }}>
+        <div className="section-title">
+          <div>
+            <h2>Stav sily vo fáze</h2>
+            <small>Porovnanie najlepších sérií cvikov</small>
+          </div>
+          <span className="pill">{phasePerf.comparableExercises} cvikov</span>
+        </div>
+
+        {phasePerf.items.length === 0 ? (
+          <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
+            Po odcvičení aspoň dvoch tréningov rovnakého cviku tu uvidíš fázové
+            vyhodnotenie sily.
+          </p>
+        ) : (
+          <div style={{ display: "grid", gap: 8 }}>
+            {phasePerf.items.map((item) => {
+              const ex = snapshot.exercises.find((e) => e.id === item.exerciseId);
+              const cls = classifyPhaseStrengthTrend(item);
+              return (
+                <div key={item.exerciseId} className="science-band-item">
+                  <div>
+                    <strong style={{ display: "block", fontSize: "0.84rem", color: "var(--text-strong)" }}>
+                      {ex?.name ?? item.exerciseId}
+                    </strong>
+                    <small>
+                      {item.current
+                        ? `Najlepšie e1RM ${workoutE1Rm(item.current).toFixed(1)} kg`
+                        : ""}{" "}
+                      · {item.badgeLabel}
+                    </small>
+                  </div>
+                  <span className={`status-pill mono ${cls.className}`}>
+                    {fmtSignedPct(item.deltaPrevPct)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Evidence-based Phase Reference Table */}
+      <section className="card-glass panel" style={{ display: "grid", gap: 12 }}>
+        <div className="section-title">
+          <h2>Vedecké pásma tempa</h2>
+          <span className="eyebrow" style={{ marginBottom: 0 }}>
+            Evidence-based
+          </span>
+        </div>
+
+        <div style={{ display: "grid", gap: 10 }}>
+          <div className="science-band-item">
+            <div>
+              <strong style={{ fontSize: "0.82rem", color: "var(--text-strong)" }}>
+                ● Cut · Ochrana svalov
+              </strong>
+              <p style={{ margin: "3px 0 0", fontSize: "0.73rem", color: "var(--muted)" }}>
+                Garthe 2011, Helms 2014 · P: 2,3–3,1 g/kg FFM
+              </p>
+            </div>
+            <span className="status-pill status-good mono">−0,4 až −0,9%</span>
+          </div>
+
+          <div className="science-band-item">
+            <div>
+              <strong style={{ fontSize: "0.82rem", color: "var(--text-strong)" }}>
+                ● Lean Bulk · Minimum tuku
+              </strong>
+              <p style={{ margin: "3px 0 0", fontSize: "0.73rem", color: "var(--muted)" }}>
+                Helms 2023, Iraki 2019 · P: 1,6–2,2 g/kg
+              </p>
+            </div>
+            <span className="status-pill mono" style={{ color: "var(--accent-text)" }}>
+              +0,1 až +0,25%
+            </span>
+          </div>
+
+          <div className="science-band-item">
+            <div>
+              <strong style={{ fontSize: "0.82rem", color: "var(--text-strong)" }}>
+                ● Maintenance · Prechod
+              </strong>
+              <p style={{ margin: "3px 0 0", fontSize: "0.73rem", color: "var(--muted)" }}>
+                Stabilizácia glykogénu a TDEE (2–4 týž.)
+              </p>
+            </div>
+            <span className="status-pill mono">±0,15%</span>
+          </div>
         </div>
       </section>
     </div>
