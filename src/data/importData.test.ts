@@ -36,7 +36,7 @@ describe("import data validation", () => {
     expect(result.dailyEntries).toHaveLength(1);
     expect(result.exercises[0]).toMatchObject({ id: DEFAULT_EXERCISES[0].id });
     expect(result.trainingDays[0]).toMatchObject({ weekday: 1 });
-    expect(result.profile).toMatchObject({ schemaVersion: 2, targetGainMinPct: 0.05, targetGainMaxPct: 0.25 });
+    expect(result.profile).toMatchObject({ schemaVersion: 3, targetGainMinPct: 0.05, targetGainMaxPct: 0.25 });
     expect(result.profile).not.toHaveProperty("evaluationDays");
   });
 

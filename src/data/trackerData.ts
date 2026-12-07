@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -11,46 +12,70 @@ import {
   type DocumentData,
   type Unsubscribe
 } from "firebase/firestore";
-import { calculateMacros } from "../domain/macros";
+import { COACHING_ENGINE_VERSION } from "../domain/coachingEngine";
 import { isLocalDate } from "../domain/date";
 import {
-  RECOMMENDATION_CONFIG,
-  RECOMMENDATION_CONFIG_VERSION,
-  RECOMMENDATION_ENGINE_VERSION
-} from "../domain/recommendationConfig";
-import { evaluateDataQuality } from "../domain/recommendations";
+  CALIBRATION_PROFILE,
+  DEFAULT_EXERCISES,
+  DEFAULT_TRAINING_DAYS,
+  DEFAULT_WORKOUT_TEMPLATES
+} from "../domain/defaults";
+import { calculateMacros } from "../domain/macros";
 import type { AdaptiveTdeeEstimate } from "../domain/adaptiveTdee";
-import { CALIBRATION_PROFILE, DEFAULT_EXERCISES, DEFAULT_TRAINING_DAYS } from "../domain/defaults";
+import { evaluateDataQuality } from "../domain/recommendations";
 import type {
+  RecommendationAction,
+  RecommendationDataQuality,
+  RecommendationMetrics
+} from "../domain/recommendations";
+import type {
+  Confidence,
   DailyEntry,
   Exercise,
   LocalDate,
+  RecommendationStatus,
   TargetPeriod,
   TopSet,
   TrackerProfile,
-  TrainingDayPlan
+  TrainingDayPlan,
+  WorkoutTemplate
 } from "../domain/types";
-import { validateTopSet, validateTrackerProfile } from "../domain/validation";
-import type {
-  RecommendationMetrics,
-  RecommendationResult
-} from "../domain/recommendations";
 import { db } from "./firebase";
 import {
   signInWithGoogle,
   signOutCurrentUser,
   subscribeUser
 } from "./firebaseAuth";
+import { normalizeImportedSnapshot } from "./importData";
 import { syncStore } from "./syncStore";
+import {
+  migrateLegacyProfile,
+  migrateLegacyTarget,
+  migrateTrainingDaysToTemplates,
+  normalizeDailyRecord,
+  normalizeTopSetRecord,
+  normalizeWorkoutTemplateRecord,
+  stripUndefinedDeep
+} from "./v3Migration";
 
-export interface StoredRecommendation extends RecommendationResult {
-  schemaVersion: 2;
+export interface StoredRecommendation {
+  schemaVersion: 2 | 3;
   engineVersion: string;
   configVersion: string;
   generatedAtMs: number;
   id: string;
   windowStart: LocalDate;
   windowEnd: LocalDate;
+  status: RecommendationStatus;
+  action: RecommendationAction | "increase" | "decrease" | "hold";
+  calorieDelta?: number;
+  calorieDeltaTraining: number;
+  calorieDeltaRest: number;
+  confidence: Confidence;
+  reasonCodes: string[];
+  missingData: string[];
+  dataQuality: RecommendationDataQuality;
+  isProvisional: boolean;
   metrics: RecommendationMetrics;
   adaptiveTdee?: AdaptiveTdeeEstimate;
   decidedAtMs?: number;
@@ -61,6 +86,7 @@ export interface TrackerSnapshot {
   dailyEntries: DailyEntry[];
   exercises: Exercise[];
   trainingDays: TrainingDayPlan[];
+  workoutTemplates: WorkoutTemplate[];
   topSets: TopSet[];
   targets: TargetPeriod[];
   recommendations: StoredRecommendation[];
@@ -70,9 +96,13 @@ export interface TrackerDataSource {
   seedIfNeeded(uid: string): Promise<void>;
   subscribeTracker(uid: string, cb: (value: TrackerSnapshot) => void): Unsubscribe;
   saveDailyEntry(uid: string, value: DailyEntry): Promise<void>;
+  deleteDailyEntry(uid: string, date: LocalDate): Promise<void>;
   saveTopSet(uid: string, value: TopSet): Promise<void>;
+  deleteTopSet(uid: string, id: string): Promise<void>;
   saveExercise(uid: string, value: Exercise): Promise<void>;
   saveTrainingDay(uid: string, value: TrainingDayPlan): Promise<void>;
+  saveWorkoutTemplate(uid: string, value: WorkoutTemplate): Promise<void>;
+  deleteWorkoutTemplate(uid: string, id: string): Promise<void>;
   saveProfile(
     uid: string,
     value: TrackerProfile,
@@ -83,8 +113,17 @@ export interface TrackerDataSource {
     value: StoredRecommendation,
     nextTargets?: TargetPeriod
   ): Promise<void>;
+  mergeDailyEntries(
+    uid: string,
+    entries: DailyEntry[],
+    profilePatch?: Partial<TrackerProfile>
+  ): Promise<{ imported: number }>;
   exportAll(uid: string): Promise<Record<string, unknown>>;
-  importAll?(uid: string, value: unknown): Promise<void>;
+  importAll?(
+    uid: string,
+    value: unknown,
+    options?: { mode: "merge" | "replace" }
+  ): Promise<void>;
   reset?(): void;
 }
 
@@ -93,6 +132,7 @@ const emptySnapshot = (): TrackerSnapshot => ({
   dailyEntries: [],
   exercises: [],
   trainingDays: [],
+  workoutTemplates: [],
   topSets: [],
   targets: [],
   recommendations: []
@@ -102,64 +142,19 @@ const finite = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value);
 const text = (value: unknown): value is string => typeof value === "string";
 const stampMs = (value: DocumentData, key: string) =>
-  finite(value[key]) ? value[key] : value.updatedAt?.toMillis?.() ?? value.createdAt?.toMillis?.() ?? Date.now();
+  finite(value[key])
+    ? value[key]
+    : value.updatedAt?.toMillis?.() ?? value.createdAt?.toMillis?.() ?? Date.now();
 
 function mapProfile(value: DocumentData): TrackerProfile | null {
-  const legacyEvaluationIsValid =
-    value.evaluationDays === undefined || value.evaluationDays === 14;
-  const nutrition = value.nutrition as DocumentData | undefined;
-  const optionalNutritionNumbers = [
-    nutrition?.ageYears,
-    nutrition?.heightCm,
-    nutrition?.bodyFatPercent,
-    nutrition?.measuredRmrKcal,
-    nutrition?.setupCompletedAtMs
-  ];
-  const nutritionIsValid =
-    nutrition === undefined ||
-    (nutrition.phase === "lean_bulk" &&
-      ["intermediate", "advanced"].includes(nutrition.experience) &&
-      finite(nutrition.activityFactor) &&
-      finite(nutrition.proteinGPerKg) &&
-      finite(nutrition.fatGPerKg) &&
-      finite(nutrition.trainingDayPremiumKcal) &&
-      optionalNutritionNumbers.every((field) => field === undefined || finite(field)) &&
-      (nutrition.sexForEquation === undefined || ["male", "female"].includes(nutrition.sexForEquation)) &&
-      (nutrition.creatineChangeDate === undefined || isLocalDate(nutrition.creatineChangeDate)) &&
-      (nutrition.largeCarbChangeDate === undefined || isLocalDate(nutrition.largeCarbChangeDate)));
-  return isLocalDate(value.startDate) &&
-    finite(value.startingWeightKg) &&
-    finite(value.trainingCalories) &&
-    finite(value.restCalories) &&
-    finite(value.proteinGrams) &&
-    finite(value.fatGrams) &&
-    legacyEvaluationIsValid &&
-    finite(value.targetGainMinPct) &&
-    finite(value.targetGainMaxPct) &&
-    nutritionIsValid
-    ? (() => {
-        const profile = Object.fromEntries(
-          Object.entries(value).filter(
-            ([key]) => key !== "evaluationDays" && key !== "updatedAt"
-          )
-        );
-        const candidate = {
-          ...profile,
-          schemaVersion: 2,
-          targetGainMinPct: RECOMMENDATION_CONFIG.targetGainMinPctPerWeek,
-          targetGainMaxPct: RECOMMENDATION_CONFIG.targetGainMaxPctPerWeek
-        } as TrackerProfile;
-        return validateTrackerProfile(candidate).length === 0 ? candidate : null;
-      })()
-    : null;
+  return migrateLegacyProfile(value as Record<string, unknown>);
 }
 
 function mapDaily(value: DocumentData): DailyEntry | null {
-  if (!isLocalDate(value.date)) return null;
-  const numeric = ["weightKg", "waistCm", "calories", "sleepScore", "readinessScore", "trainingQualityScore"];
-  if (numeric.some((key) => value[key] !== undefined && !finite(value[key]))) return null;
-  if (value.dayTypeOverride !== undefined && value.dayTypeOverride !== "training" && value.dayTypeOverride !== "rest") return null;
-  return { ...value, updatedAtMs: stampMs(value, "updatedAtMs") } as DailyEntry;
+  return normalizeDailyRecord(
+    value as Record<string, unknown>,
+    stampMs(value, "updatedAtMs")
+  );
 }
 
 function mapExercise(value: DocumentData, id: string): Exercise | null {
@@ -169,7 +164,7 @@ function mapExercise(value: DocumentData, id: string): Exercise | null {
     finite(value.repMax) &&
     typeof value.isMain === "boolean" &&
     (value.archivedAtMs === undefined || finite(value.archivedAtMs))
-    ? { ...value, id } as Exercise
+    ? ({ ...value, id } as Exercise)
     : null;
 }
 
@@ -182,63 +177,116 @@ function mapDay(value: DocumentData): TrainingDayPlan | null {
     typeof value.enabled === "boolean" &&
     Array.isArray(value.exerciseIds) &&
     value.exerciseIds.every(text) &&
-    (categoryNames === undefined || (Array.isArray(categoryNames) && categoryNames.every(text)))
-    ? { ...value, categoryNames: categoryNames ?? [] } as TrainingDayPlan
+    (categoryNames === undefined ||
+      (Array.isArray(categoryNames) && categoryNames.every(text)))
+    ? ({ ...value, categoryNames: categoryNames ?? [] } as TrainingDayPlan)
     : null;
+}
+
+function mapWorkoutTemplate(value: DocumentData, id: string): WorkoutTemplate | null {
+  return normalizeWorkoutTemplateRecord(
+    value as Record<string, unknown>,
+    id,
+    stampMs(value, "updatedAtMs")
+  );
 }
 
 function mapTopSet(value: DocumentData, id: string): TopSet | null {
-  if (!(isLocalDate(value.date) &&
-    text(value.exerciseId) &&
-    finite(value.weightKg) &&
-    finite(value.reps) &&
-    finite(value.rir) &&
-    finite(value.estimated1RmKg))) {
-    return null;
-  }
-  if (
-    value.sets !== undefined &&
-    (!Array.isArray(value.sets) ||
-      value.sets.length !== 2 ||
-      value.sets.some((set: DocumentData) =>
-        !set ||
-        !finite(set.weightKg) ||
-        !finite(set.reps) ||
-        !finite(set.rir) ||
-        !finite(set.estimated1RmKg)
-      ))
-  ) {
-    return null;
-  }
-  const candidate = {
-    ...value,
+  return normalizeTopSetRecord(
+    value as Record<string, unknown>,
     id,
-    updatedAtMs: stampMs(value, "updatedAtMs")
-  } as TopSet;
-  return validateTopSet(candidate).length === 0 ? candidate : null;
+    stampMs(value, "updatedAtMs")
+  );
 }
 
 function mapTarget(value: DocumentData, id: string): TargetPeriod | null {
-  const macro = (row: unknown) => {
-    const item = row as DocumentData;
-    return item && finite(item.calories) && finite(item.proteinGrams) && finite(item.carbsGrams) && finite(item.fatGrams);
-  };
-  const metadataIsValid =
-    (value.engineVersion === undefined || text(value.engineVersion)) &&
-    (value.configVersion === undefined || text(value.configVersion)) &&
-    (value.adaptiveTdeeKcal === undefined || finite(value.adaptiveTdeeKcal)) &&
-    (value.averageCalories === undefined || finite(value.averageCalories)) &&
-    (value.source === undefined || ["initial", "manual", "recommendation"].includes(value.source));
-  return isLocalDate(value.effectiveDate) && macro(value.training) && macro(value.rest) && text(value.reason) && metadataIsValid
-    ? { ...value, id, createdAtMs: stampMs(value, "createdAtMs") } as TargetPeriod
-    : null;
+  return migrateLegacyTarget(
+    value as Record<string, unknown>,
+    id,
+    stampMs(value, "createdAtMs")
+  );
 }
 
-function mapRecommendation(value: DocumentData, id: string): StoredRecommendation | null {
-  const metrics = value.metrics as DocumentData | undefined;
-  if (!metrics || !isLocalDate(value.windowStart) || !isLocalDate(value.windowEnd)) {
+function mapRecommendation(
+  value: DocumentData,
+  id: string
+): StoredRecommendation | null {
+  if (!isLocalDate(value.windowStart) || !isLocalDate(value.windowEnd)) {
     return null;
   }
+  if (
+    !["pending", "accepted", "rejected", "insufficient", "hold"].includes(
+      String(value.status)
+    )
+  ) {
+    return null;
+  }
+
+  // v3 compact recommendation decision record
+  if (value.schemaVersion === 3) {
+    const delta = finite(value.calorieDelta)
+      ? value.calorieDelta
+      : finite(value.calorieDeltaTraining)
+        ? value.calorieDeltaTraining
+        : 0;
+    const defaultMetrics: RecommendationMetrics = {
+      weightEntries: 14,
+      calorieDays: 14,
+      waistEntries: 0,
+      observationSpanDays: 14,
+      averageCalories: 0,
+      averageWeightKg: 0,
+      calorieMeanAbsoluteErrorPct: 0,
+      weeklyWeightChangePct: 0,
+      weeklyWeightChangeKg: 0,
+      weeklyWaistChangeCm: 0,
+      performancePercent: null,
+      repeatedExerciseDecline: false,
+      averageSleep: null,
+      averageReadiness: null,
+      averageTrainingQuality: null
+    };
+    return {
+      schemaVersion: 3,
+      engineVersion: text(value.engineVersion)
+        ? value.engineVersion
+        : COACHING_ENGINE_VERSION,
+      configVersion: text(value.configVersion) ? value.configVersion : "v3",
+      generatedAtMs: finite(value.generatedAtMs)
+        ? value.generatedAtMs
+        : stampMs(value, "createdAtMs"),
+      id,
+      windowStart: value.windowStart,
+      windowEnd: value.windowEnd,
+      status: value.status,
+      action: text(value.action) ? value.action : "none",
+      calorieDelta: delta,
+      calorieDeltaTraining: delta,
+      calorieDeltaRest: delta,
+      confidence: ["low", "medium", "high"].includes(String(value.confidence))
+        ? value.confidence
+        : "high",
+      reasonCodes:
+        Array.isArray(value.reasonCodes) && value.reasonCodes.every(text)
+          ? value.reasonCodes
+          : [],
+      missingData:
+        Array.isArray(value.missingData) && value.missingData.every(text)
+          ? value.missingData
+          : [],
+      dataQuality: { level: "high", score: 100, messages: [] },
+      isProvisional: false,
+      metrics: defaultMetrics,
+      ...(finite(value.decidedAtMs)
+        ? { decidedAtMs: value.decidedAtMs }
+        : value.decidedAt?.toMillis?.()
+          ? { decidedAtMs: value.decidedAt.toMillis() }
+          : {})
+    };
+  }
+
+  const metrics = value.metrics as DocumentData | undefined;
+  if (!metrics) return null;
   const weightEntries = finite(metrics.weightEntries)
     ? metrics.weightEntries
     : finite(metrics.validWeightsWeek1) && finite(metrics.validWeightsWeek2)
@@ -289,7 +337,12 @@ function mapRecommendation(value: DocumentData, id: string): StoredRecommendatio
     normalizedMetrics.weeklyWeightChangeKg,
     normalizedMetrics.weeklyWaistChangeCm
   ];
-  const optionalMetrics = ["performancePercent", "averageSleep", "averageReadiness", "averageTrainingQuality"];
+  const optionalMetrics = [
+    "performancePercent",
+    "averageSleep",
+    "averageReadiness",
+    "averageTrainingQuality"
+  ];
   const adaptiveTdee = value.adaptiveTdee as DocumentData | undefined;
   const adaptiveTdeeIsValid =
     adaptiveTdee === undefined ||
@@ -299,19 +352,26 @@ function mapRecommendation(value: DocumentData, id: string): StoredRecommendatio
       finite(adaptiveTdee.observedKcal) &&
       ["medium", "high"].includes(adaptiveTdee.confidence) &&
       adaptiveTdee.method === "energy_balance_rolling");
-  if (!(
-    ["pending", "accepted", "rejected", "insufficient", "hold"].includes(value.status) &&
-    ["increase_training", "increase_all", "decrease_all", "none"].includes(value.action) &&
-    finite(value.calorieDeltaTraining) &&
-    finite(value.calorieDeltaRest) &&
-    ["low", "medium", "high"].includes(value.confidence) &&
-    Array.isArray(value.reasonCodes) && value.reasonCodes.every(text) &&
-    Array.isArray(value.missingData) && value.missingData.every(text) &&
-    metricNumbers.every(finite) &&
-    optionalMetrics.every((key) => metrics[key] === null || finite(metrics[key])) &&
-    typeof metrics.repeatedExerciseDecline === "boolean" &&
-    adaptiveTdeeIsValid
-  )) return null;
+  if (
+    !(
+      ["increase_training", "increase_all", "decrease_all", "none"].includes(
+        value.action
+      ) &&
+      finite(value.calorieDeltaTraining) &&
+      finite(value.calorieDeltaRest) &&
+      ["low", "medium", "high"].includes(value.confidence) &&
+      Array.isArray(value.reasonCodes) &&
+      value.reasonCodes.every(text) &&
+      Array.isArray(value.missingData) &&
+      value.missingData.every(text) &&
+      metricNumbers.every(finite) &&
+      optionalMetrics.every((key) => metrics[key] === null || finite(metrics[key])) &&
+      typeof metrics.repeatedExerciseDecline === "boolean" &&
+      adaptiveTdeeIsValid
+    )
+  ) {
+    return null;
+  }
 
   const dataQuality = value.dataQuality as DocumentData | undefined;
   const normalizedQuality =
@@ -320,18 +380,14 @@ function mapRecommendation(value: DocumentData, id: string): StoredRecommendatio
     finite(dataQuality.score) &&
     Array.isArray(dataQuality.messages) &&
     dataQuality.messages.every(text)
-      ? dataQuality
+      ? (dataQuality as RecommendationDataQuality)
       : evaluateDataQuality(normalizedMetrics);
   return {
     ...value,
     id,
     schemaVersion: 2,
-    engineVersion: text(value.engineVersion)
-      ? value.engineVersion
-      : "1.x-legacy",
-    configVersion: text(value.configVersion)
-      ? value.configVersion
-      : "legacy",
+    engineVersion: text(value.engineVersion) ? value.engineVersion : "1.x-legacy",
+    configVersion: text(value.configVersion) ? value.configVersion : "legacy",
     generatedAtMs: finite(value.generatedAtMs)
       ? value.generatedAtMs
       : stampMs(value, "createdAtMs"),
@@ -349,15 +405,26 @@ function path(uid: string, name: string) {
 }
 
 function firestoreData<T extends Record<string, unknown>>(value: T) {
-  return Object.fromEntries(
-    Object.entries(value).filter(([, fieldValue]) => fieldValue !== undefined)
-  );
+  return stripUndefinedDeep(value);
 }
 
 async function queued(write: Promise<unknown>) {
   await write;
   syncStore.markLocal();
   void waitForPendingWrites(db).then(syncStore.markSynced, syncStore.markError);
+}
+
+const MAX_BATCH_OPS = 400;
+
+async function commitInChunks(
+  ops: Array<(batch: ReturnType<typeof writeBatch>) => void>
+) {
+  for (let i = 0; i < ops.length; i += MAX_BATCH_OPS) {
+    const slice = ops.slice(i, i + MAX_BATCH_OPS);
+    const batch = writeBatch(db);
+    for (const op of slice) op(batch);
+    await queued(batch.commit());
+  }
 }
 
 export { signInWithGoogle, signOutCurrentUser, subscribeUser };
@@ -368,94 +435,151 @@ export async function seedIfNeeded(uid: string) {
   const targetHistoryRef = path(uid, "targetHistory");
   const exercisesRef = path(uid, "exercises");
   const trainingDaysRef = path(uid, "trainingDays");
-  const target = {
+  const workoutTemplatesRef = path(uid, "workoutTemplates");
+  const daily = CALIBRATION_PROFILE.dailyTargets;
+  const target: TargetPeriod = {
     id: CALIBRATION_PROFILE.startDate,
     effectiveDate: CALIBRATION_PROFILE.startDate,
-    training: calculateMacros(
-      CALIBRATION_PROFILE.trainingCalories,
-      CALIBRATION_PROFILE.proteinGrams,
-      CALIBRATION_PROFILE.fatGrams
-    ),
-    rest: calculateMacros(
-      CALIBRATION_PROFILE.restCalories,
-      CALIBRATION_PROFILE.proteinGrams,
-      CALIBRATION_PROFILE.fatGrams
-    ),
+    daily,
+    phase: CALIBRATION_PROFILE.phase,
+    training: calculateMacros(daily.calories, daily.proteinGrams, daily.fatGrams),
+    rest: calculateMacros(daily.calories, daily.proteinGrams, daily.fatGrams),
     reason: "Počiatočná kalibrácia",
     createdAtMs: Date.now(),
-    engineVersion: RECOMMENDATION_ENGINE_VERSION,
-    configVersion: RECOMMENDATION_CONFIG_VERSION,
-    averageCalories: Math.round(
-      (CALIBRATION_PROFILE.trainingCalories *
-        DEFAULT_TRAINING_DAYS.filter((day) => day.enabled).length +
-        CALIBRATION_PROFILE.restCalories *
-        DEFAULT_TRAINING_DAYS.filter((day) => !day.enabled).length) /
-        7
-    ),
+    engineVersion: COACHING_ENGINE_VERSION,
+    configVersion: CALIBRATION_PROFILE.preset,
+    averageCalories: daily.calories,
     source: "initial"
-  } satisfies TargetPeriod;
-  const [targetSnap, exercisesSnap, trainingDaysSnap] = await Promise.all([
-    getDoc(doc(targetHistoryRef, target.id)),
-    getDocs(exercisesRef),
-    getDocs(trainingDaysRef)
-  ]);
+  };
+  const [targetSnap, exercisesSnap, trainingDaysSnap, templatesSnap] =
+    await Promise.all([
+      getDoc(doc(targetHistoryRef, target.id)),
+      getDocs(exercisesRef),
+      getDocs(trainingDaysRef),
+      getDocs(workoutTemplatesRef)
+    ]);
 
   const batch = writeBatch(db);
-  batch.set(profileRef, firestoreData({ ...CALIBRATION_PROFILE, updatedAt: serverTimestamp() }));
+  batch.set(
+    profileRef,
+    firestoreData({ ...CALIBRATION_PROFILE, updatedAt: serverTimestamp() })
+  );
   if (!targetSnap.exists()) {
-    batch.set(doc(targetHistoryRef, target.id), firestoreData({ ...target, createdAt: serverTimestamp() }));
+    batch.set(
+      doc(targetHistoryRef, target.id),
+      firestoreData({ ...target, createdAt: serverTimestamp() })
+    );
   }
   if (exercisesSnap.empty) {
     DEFAULT_EXERCISES.forEach((exercise) =>
-      batch.set(doc(exercisesRef, exercise.id), firestoreData({ ...exercise, updatedAt: serverTimestamp() }))
+      batch.set(
+        doc(exercisesRef, exercise.id),
+        firestoreData({ ...exercise, updatedAt: serverTimestamp() })
+      )
     );
   }
   if (trainingDaysSnap.empty) {
     DEFAULT_TRAINING_DAYS.forEach((day) =>
-      batch.set(doc(trainingDaysRef, String(day.weekday)), firestoreData({ ...day, updatedAt: serverTimestamp() }))
+      batch.set(
+        doc(trainingDaysRef, String(day.weekday)),
+        firestoreData({ ...day, updatedAt: serverTimestamp() })
+      )
+    );
+  }
+  if (templatesSnap && templatesSnap.empty && trainingDaysSnap.empty) {
+    DEFAULT_WORKOUT_TEMPLATES.forEach((tpl) =>
+      batch.set(
+        doc(workoutTemplatesRef, tpl.id),
+        firestoreData({ ...tpl, updatedAt: serverTimestamp() })
+      )
     );
   }
   await queued(batch.commit());
 }
 
-export function subscribeTracker(uid: string, cb: (value: TrackerSnapshot) => void) {
+export function subscribeTracker(
+  uid: string,
+  cb: (value: TrackerSnapshot) => void
+) {
   const value = emptySnapshot();
-  const emit = () => cb({
-    ...value,
-    dailyEntries: [...value.dailyEntries].sort((a, b) => a.date.localeCompare(b.date)),
-    exercises: [...value.exercises].sort((a, b) => a.name.localeCompare(b.name)),
-    trainingDays: [...value.trainingDays].sort((a, b) => a.weekday - b.weekday),
-    topSets: [...value.topSets].sort((a, b) => a.date.localeCompare(b.date)),
-    targets: [...value.targets].sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate)),
-    recommendations: [...value.recommendations].sort((a, b) => a.windowEnd.localeCompare(b.windowEnd))
-  });
+  let explicitTemplates: WorkoutTemplate[] = [];
+  const emit = () => {
+    const resolvedTemplates =
+      explicitTemplates.length > 0
+        ? [...explicitTemplates].sort(
+            (a, b) => a.order - b.order || a.name.localeCompare(b.name)
+          )
+        : value.trainingDays.length > 0
+          ? migrateTrainingDaysToTemplates(
+              value.trainingDays as unknown as Array<Record<string, unknown>>,
+              value.exercises
+            )
+          : DEFAULT_WORKOUT_TEMPLATES.map((tpl) => structuredClone(tpl));
+
+    cb({
+      ...value,
+      dailyEntries: [...value.dailyEntries].sort((a, b) =>
+        a.date.localeCompare(b.date)
+      ),
+      exercises: [...value.exercises].sort((a, b) =>
+        a.name.localeCompare(b.name)
+      ),
+      trainingDays: [...value.trainingDays].sort((a, b) => a.weekday - b.weekday),
+      workoutTemplates: resolvedTemplates,
+      topSets: [...value.topSets].sort((a, b) => a.date.localeCompare(b.date)),
+      targets: [...value.targets].sort((a, b) =>
+        a.effectiveDate.localeCompare(b.effectiveDate)
+      ),
+      recommendations: [...value.recommendations].sort((a, b) =>
+        a.windowEnd.localeCompare(b.windowEnd)
+      )
+    });
+  };
   const unsubs = [
     onSnapshot(doc(db, "users", uid, "profile", "main"), (snap) => {
       value.profile = snap.exists() ? mapProfile(snap.data()) : null;
       emit();
     }),
     onSnapshot(path(uid, "dailyEntries"), (snap) => {
-      value.dailyEntries = snap.docs.map((row) => mapDaily(row.data())).filter((row): row is DailyEntry => row !== null);
+      value.dailyEntries = snap.docs
+        .map((row) => mapDaily(row.data()))
+        .filter((row): row is DailyEntry => row !== null);
       emit();
     }),
     onSnapshot(path(uid, "exercises"), (snap) => {
-      value.exercises = snap.docs.map((row) => mapExercise(row.data(), row.id)).filter((row): row is Exercise => row !== null);
+      value.exercises = snap.docs
+        .map((row) => mapExercise(row.data(), row.id))
+        .filter((row): row is Exercise => row !== null);
       emit();
     }),
     onSnapshot(path(uid, "trainingDays"), (snap) => {
-      value.trainingDays = snap.docs.map((row) => mapDay(row.data())).filter((row): row is TrainingDayPlan => row !== null);
+      value.trainingDays = snap.docs
+        .map((row) => mapDay(row.data()))
+        .filter((row): row is TrainingDayPlan => row !== null);
       emit();
     }),
     onSnapshot(path(uid, "topSets"), (snap) => {
-      value.topSets = snap.docs.map((row) => mapTopSet(row.data(), row.id)).filter((row): row is TopSet => row !== null);
+      value.topSets = snap.docs
+        .map((row) => mapTopSet(row.data(), row.id))
+        .filter((row): row is TopSet => row !== null);
       emit();
     }),
     onSnapshot(path(uid, "targetHistory"), (snap) => {
-      value.targets = snap.docs.map((row) => mapTarget(row.data(), row.id)).filter((row): row is TargetPeriod => row !== null);
+      value.targets = snap.docs
+        .map((row) => mapTarget(row.data(), row.id))
+        .filter((row): row is TargetPeriod => row !== null);
       emit();
     }),
     onSnapshot(path(uid, "recommendations"), (snap) => {
-      value.recommendations = snap.docs.map((row) => mapRecommendation(row.data(), row.id)).filter((row): row is StoredRecommendation => row !== null);
+      value.recommendations = snap.docs
+        .map((row) => mapRecommendation(row.data(), row.id))
+        .filter((row): row is StoredRecommendation => row !== null);
+      emit();
+    }),
+    onSnapshot(path(uid, "workoutTemplates"), (snap) => {
+      explicitTemplates = snap.docs
+        .map((row) => mapWorkoutTemplate(row.data(), row.id))
+        .filter((row): row is WorkoutTemplate => row !== null);
       emit();
     })
   ];
@@ -463,22 +587,65 @@ export function subscribeTracker(uid: string, cb: (value: TrackerSnapshot) => vo
 }
 
 export const saveDailyEntry = (uid: string, value: DailyEntry) =>
-  queued(setDoc(doc(path(uid, "dailyEntries"), value.date), firestoreData({ ...value, updatedAt: serverTimestamp() })));
+  queued(
+    setDoc(
+      doc(path(uid, "dailyEntries"), value.date),
+      firestoreData({ ...value, updatedAt: serverTimestamp() })
+    )
+  );
+
+export const deleteDailyEntry = (uid: string, date: LocalDate) =>
+  queued(deleteDoc(doc(path(uid, "dailyEntries"), date)));
+
 export const saveTopSet = (uid: string, value: TopSet) =>
-  queued(setDoc(doc(path(uid, "topSets"), value.id), firestoreData({ ...value, updatedAt: serverTimestamp() })));
+  queued(
+    setDoc(
+      doc(path(uid, "topSets"), value.id),
+      firestoreData({ ...value, updatedAt: serverTimestamp() })
+    )
+  );
+
+export const deleteTopSet = (uid: string, id: string) =>
+  queued(deleteDoc(doc(path(uid, "topSets"), id)));
+
 export const saveExercise = (uid: string, value: Exercise) =>
-  queued(setDoc(doc(path(uid, "exercises"), value.id), firestoreData({ ...value, updatedAt: serverTimestamp() })));
+  queued(
+    setDoc(
+      doc(path(uid, "exercises"), value.id),
+      firestoreData({ ...value, updatedAt: serverTimestamp() })
+    )
+  );
+
 export const saveTrainingDay = (uid: string, value: TrainingDayPlan) =>
-  queued(setDoc(doc(path(uid, "trainingDays"), String(value.weekday)), firestoreData({ ...value, updatedAt: serverTimestamp() })));
+  queued(
+    setDoc(
+      doc(path(uid, "trainingDays"), String(value.weekday)),
+      firestoreData({ ...value, updatedAt: serverTimestamp() })
+    )
+  );
+
+export const saveWorkoutTemplate = (uid: string, value: WorkoutTemplate) =>
+  queued(
+    setDoc(
+      doc(path(uid, "workoutTemplates"), value.id),
+      firestoreData({ ...value, updatedAt: serverTimestamp() })
+    )
+  );
+
+export const deleteWorkoutTemplate = (uid: string, id: string) =>
+  queued(deleteDoc(doc(path(uid, "workoutTemplates"), id)));
+
 export const saveProfile = (
   uid: string,
   value: TrackerProfile,
   initialTarget?: TargetPeriod
 ) => {
+  const { evaluationDays: _legacyEval, ...cleanProfile } = value;
+  void _legacyEval;
   const batch = writeBatch(db);
   batch.set(
     doc(db, "users", uid, "profile", "main"),
-    firestoreData({ ...value, updatedAt: serverTimestamp() })
+    firestoreData({ ...cleanProfile, updatedAt: serverTimestamp() })
   );
   if (initialTarget) {
     batch.set(
@@ -508,9 +675,37 @@ export async function decideRecommendation(
 
   try {
     const batch = writeBatch(db);
-    batch.set(doc(path(uid, "recommendations"), value.id), firestoreData({ ...value, decidedAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+    batch.set(
+      doc(path(uid, "recommendations"), value.id),
+      firestoreData({
+        ...value,
+        decidedAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      })
+    );
     if (nextTargets) {
-      batch.set(doc(path(uid, "targetHistory"), nextTargets.id), firestoreData({ ...nextTargets, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }));
+      batch.set(
+        doc(path(uid, "targetHistory"), nextTargets.id),
+        firestoreData({
+          ...nextTargets,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        })
+      );
+      if (nextTargets.daily) {
+        batch.set(
+          doc(db, "users", uid, "profile", "main"),
+          firestoreData({
+            dailyTargets: nextTargets.daily,
+            trainingCalories: nextTargets.daily.calories,
+            restCalories: nextTargets.daily.calories,
+            proteinGrams: nextTargets.daily.proteinGrams,
+            fatGrams: nextTargets.daily.fatGrams,
+            updatedAt: serverTimestamp()
+          }),
+          { merge: true }
+        );
+      }
     }
     await queued(batch.commit());
   } finally {
@@ -518,13 +713,126 @@ export async function decideRecommendation(
   }
 }
 
+export async function mergeDailyEntries(
+  uid: string,
+  entries: DailyEntry[],
+  profilePatch?: Partial<TrackerProfile>
+): Promise<{ imported: number }> {
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+  for (const entry of entries) {
+    ops.push((batch) =>
+      batch.set(
+        doc(path(uid, "dailyEntries"), entry.date),
+        firestoreData({ ...entry, updatedAt: serverTimestamp() })
+      )
+    );
+  }
+  if (profilePatch && Object.keys(profilePatch).length > 0) {
+    ops.push((batch) =>
+      batch.set(
+        doc(db, "users", uid, "profile", "main"),
+        firestoreData({ ...profilePatch, updatedAt: serverTimestamp() }),
+        { merge: true }
+      )
+    );
+  }
+  await commitInChunks(ops);
+  return { imported: entries.length };
+}
+
+export async function importAll(
+  uid: string,
+  value: unknown
+): Promise<void> {
+  const snapshot = normalizeImportedSnapshot(value);
+  const ops: Array<(batch: ReturnType<typeof writeBatch>) => void> = [];
+
+  if (snapshot.profile) {
+    ops.push((batch) =>
+      batch.set(
+        doc(db, "users", uid, "profile", "main"),
+        firestoreData({ ...snapshot.profile, updatedAt: serverTimestamp() })
+      )
+    );
+  }
+  for (const entry of snapshot.dailyEntries) {
+    ops.push((batch) =>
+      batch.set(
+        doc(path(uid, "dailyEntries"), entry.date),
+        firestoreData({ ...entry, updatedAt: serverTimestamp() })
+      )
+    );
+  }
+  for (const exercise of snapshot.exercises) {
+    ops.push((batch) =>
+      batch.set(
+        doc(path(uid, "exercises"), exercise.id),
+        firestoreData({ ...exercise, updatedAt: serverTimestamp() })
+      )
+    );
+  }
+  for (const tpl of snapshot.workoutTemplates) {
+    ops.push((batch) =>
+      batch.set(
+        doc(path(uid, "workoutTemplates"), tpl.id),
+        firestoreData({ ...tpl, updatedAt: serverTimestamp() })
+      )
+    );
+  }
+  for (const topSet of snapshot.topSets) {
+    ops.push((batch) =>
+      batch.set(
+        doc(path(uid, "topSets"), topSet.id),
+        firestoreData({ ...topSet, updatedAt: serverTimestamp() })
+      )
+    );
+  }
+  for (const target of snapshot.targets) {
+    ops.push((batch) =>
+      batch.set(
+        doc(path(uid, "targetHistory"), target.id),
+        firestoreData({
+          ...target,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        })
+      )
+    );
+  }
+  for (const rec of snapshot.recommendations) {
+    ops.push((batch) =>
+      batch.set(
+        doc(path(uid, "recommendations"), rec.id),
+        firestoreData({ ...rec, updatedAt: serverTimestamp() })
+      )
+    );
+  }
+  await commitInChunks(ops);
+}
+
 export async function exportAll(uid: string) {
-  const names = ["dailyEntries", "exercises", "trainingDays", "topSets", "targetHistory", "recommendations"] as const;
+  const names = [
+    "dailyEntries",
+    "exercises",
+    "trainingDays",
+    "workoutTemplates",
+    "topSets",
+    "targetHistory",
+    "recommendations"
+  ] as const;
   const profile = await getDoc(doc(db, "users", uid, "profile", "main"));
-  const rows = await Promise.all(names.map(async (name) => [
-    name,
-    (await getDocs(path(uid, name))).docs.map((item) => ({ id: item.id, ...item.data() }))
-  ] as const));
+  const rows = await Promise.all(
+    names.map(
+      async (name) =>
+        [
+          name,
+          (await getDocs(path(uid, name))).docs.map((item) => ({
+            id: item.id,
+            ...item.data()
+          }))
+        ] as const
+    )
+  );
   return { profile: profile.data() ?? null, ...Object.fromEntries(rows) };
 }
 
@@ -532,10 +840,16 @@ export const cloudTrackerData: TrackerDataSource = {
   seedIfNeeded,
   subscribeTracker,
   saveDailyEntry,
+  deleteDailyEntry,
   saveTopSet,
+  deleteTopSet,
   saveExercise,
   saveTrainingDay,
+  saveWorkoutTemplate,
+  deleteWorkoutTemplate,
   saveProfile,
   decideRecommendation,
-  exportAll
+  mergeDailyEntries,
+  exportAll,
+  importAll
 };

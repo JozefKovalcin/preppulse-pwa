@@ -1,24 +1,24 @@
 import { isLocalDate } from "../domain/date";
-import { RECOMMENDATION_CONFIG } from "../domain/recommendationConfig";
 import { evaluateDataQuality } from "../domain/recommendations";
 import type { RecommendationMetrics } from "../domain/recommendations";
 import type {
   DailyEntry,
   Exercise,
-  MacroTargets,
-  NutritionPreferences,
   TargetPeriod,
   TopSet,
   TrackerProfile,
   TrainingDayPlan,
-  WorkingSet
+  WorkoutTemplate
 } from "../domain/types";
-import {
-  validateDailyEntry,
-  validateTopSet,
-  validateTrackerProfile
-} from "../domain/validation";
 import type { StoredRecommendation, TrackerSnapshot } from "./trackerData";
+import {
+  migrateLegacyProfile,
+  migrateLegacyTarget,
+  migrateTrainingDaysToTemplates,
+  normalizeDailyRecord,
+  normalizeTopSetRecord,
+  normalizeWorkoutTemplateRecord
+} from "./v3Migration";
 
 type Row = Record<string, unknown>;
 
@@ -42,89 +42,24 @@ function expectArray(value: unknown): Row[] {
 }
 
 function normalizeProfile(value: unknown): TrackerProfile | null {
-  if (!isRow(value)) return null;
-  if (
-    !text(value.startDate) ||
-    !isLocalDate(value.startDate) ||
-    !finite(value.startingWeightKg) ||
-    !finite(value.trainingCalories) ||
-    !finite(value.restCalories) ||
-    !finite(value.proteinGrams) ||
-    !finite(value.fatGrams) ||
-    (value.evaluationDays !== undefined && value.evaluationDays !== 14) ||
-    !finite(value.targetGainMinPct) ||
-    !finite(value.targetGainMaxPct)
-  ) {
+  if (value === null || value === undefined) return null;
+  if (!isRow(value)) {
     throw new Error("Profil v importe nie je platný.");
   }
-
-  let nutrition: NutritionPreferences | undefined;
-  if (value.nutrition !== undefined) {
-    if (!isRow(value.nutrition)) throw new Error("Nutričný profil v importe nie je platný.");
-    const item = value.nutrition;
-    if (
-      item.phase !== "lean_bulk" ||
-      !["intermediate", "advanced"].includes(String(item.experience)) ||
-      !finite(item.activityFactor) ||
-      !finite(item.proteinGPerKg) ||
-      !finite(item.fatGPerKg) ||
-      !finite(item.trainingDayPremiumKcal) ||
-      [item.ageYears, item.heightCm, item.bodyFatPercent, item.measuredRmrKcal, item.setupCompletedAtMs]
-        .some((field) => field !== undefined && !finite(field)) ||
-      (item.sexForEquation !== undefined && !["male", "female"].includes(String(item.sexForEquation))) ||
-      (item.creatineChangeDate !== undefined && (!text(item.creatineChangeDate) || !isLocalDate(item.creatineChangeDate))) ||
-      (item.largeCarbChangeDate !== undefined && (!text(item.largeCarbChangeDate) || !isLocalDate(item.largeCarbChangeDate)))
-    ) {
-      throw new Error("Nutričný profil v importe nie je platný.");
-    }
-    nutrition = item as unknown as NutritionPreferences;
-  }
-
-  const profile: TrackerProfile = {
-    schemaVersion: 2,
-    startDate: value.startDate,
-    startingWeightKg: value.startingWeightKg,
-    trainingCalories: value.trainingCalories,
-    restCalories: value.restCalories,
-    proteinGrams: value.proteinGrams,
-    fatGrams: value.fatGrams,
-    targetGainMinPct: RECOMMENDATION_CONFIG.targetGainMinPctPerWeek,
-    targetGainMaxPct: RECOMMENDATION_CONFIG.targetGainMaxPctPerWeek,
-    ...(nutrition ? { nutrition } : {})
-  };
-  if (validateTrackerProfile(profile).length > 0) {
+  const migrated = migrateLegacyProfile(value);
+  if (!migrated) {
     throw new Error("Profil v importe nie je platný.");
   }
-  return profile;
-}
-
-function optionalNumber(value: unknown): number | undefined {
-  if (value === undefined) return undefined;
-  if (!finite(value)) throw new Error("Import obsahuje nečíselnú hodnotu.");
-  return value;
+  return migrated;
 }
 
 function normalizeDaily(value: Row): DailyEntry {
   if (!text(value.date) || !isLocalDate(value.date) || !finite(value.updatedAtMs)) {
     throw new Error("Denný záznam v importe nie je platný.");
   }
-  if (value.dayTypeOverride !== undefined && value.dayTypeOverride !== "training" && value.dayTypeOverride !== "rest") {
+  const entry = normalizeDailyRecord(value, value.updatedAtMs);
+  if (!entry) {
     throw new Error(`Denný záznam ${value.date} nie je platný.`);
-  }
-
-  const entry: DailyEntry = {
-    date: value.date,
-    dayTypeOverride: value.dayTypeOverride,
-    weightKg: optionalNumber(value.weightKg),
-    waistCm: optionalNumber(value.waistCm),
-    calories: optionalNumber(value.calories),
-    sleepScore: optionalNumber(value.sleepScore),
-    readinessScore: optionalNumber(value.readinessScore),
-    trainingQualityScore: optionalNumber(value.trainingQualityScore),
-    updatedAtMs: value.updatedAtMs
-  };
-  if (validateDailyEntry(entry).length) {
-    throw new Error(`Denný záznam ${entry.date} nie je platný.`);
   }
   return entry;
 }
@@ -149,7 +84,7 @@ function normalizeExercise(value: Row): Exercise {
     repMin: value.repMin,
     repMax: value.repMax,
     isMain: value.isMain,
-    archivedAtMs: value.archivedAtMs
+    ...(value.archivedAtMs !== undefined ? { archivedAtMs: value.archivedAtMs } : {})
   };
 }
 
@@ -163,7 +98,8 @@ function normalizeTrainingDay(value: Row): TrainingDayPlan {
     typeof value.enabled !== "boolean" ||
     !Array.isArray(value.exerciseIds) ||
     !value.exerciseIds.every(text) ||
-    (categoryNames !== undefined && (!Array.isArray(categoryNames) || !categoryNames.every(text)))
+    (categoryNames !== undefined &&
+      (!Array.isArray(categoryNames) || !categoryNames.every(text)))
   ) {
     throw new Error("Tréningový deň v importe nie je platný.");
   }
@@ -177,90 +113,41 @@ function normalizeTrainingDay(value: Row): TrainingDayPlan {
   };
 }
 
-function normalizeWorkingSet(value: unknown): WorkingSet {
-  if (!isRow(value) || !finite(value.weightKg) || !finite(value.reps) || !finite(value.rir) || !finite(value.estimated1RmKg)) {
-    throw new Error("Pracovná séria v importe nie je platná.");
-  }
-  return {
-    weightKg: value.weightKg,
-    reps: value.reps,
-    rir: value.rir,
-    estimated1RmKg: value.estimated1RmKg
-  };
-}
-
 function normalizeTopSet(value: Row): TopSet {
-  if (
-    !text(value.id) ||
-    !text(value.date) ||
-    !isLocalDate(value.date) ||
-    !text(value.exerciseId) ||
-    !finite(value.weightKg) ||
-    !finite(value.reps) ||
-    !finite(value.rir) ||
-    !finite(value.estimated1RmKg) ||
-    !finite(value.updatedAtMs)
-  ) {
+  if (!text(value.id) || !finite(value.updatedAtMs)) {
     throw new Error("Top set v importe nie je platný.");
   }
-  const topSet: TopSet = {
-    id: value.id,
-    date: value.date,
-    exerciseId: value.exerciseId,
-    weightKg: value.weightKg,
-    reps: value.reps,
-    rir: value.rir,
-    note: text(value.note) ? value.note : undefined,
-    estimated1RmKg: value.estimated1RmKg,
-    sets: value.sets === undefined ? undefined : expectArray(value.sets).map(normalizeWorkingSet),
-    updatedAtMs: value.updatedAtMs
-  };
-  if (validateTopSet(topSet).length) {
-    throw new Error(`Top set ${topSet.id} nie je platný.`);
+  const normalized = normalizeTopSetRecord(value, value.id, value.updatedAtMs);
+  if (!normalized) {
+    throw new Error(`Top set ${value.id} nie je platný.`);
   }
-  return topSet;
-}
-
-function normalizeMacro(value: unknown): MacroTargets {
-  if (!isRow(value) || !finite(value.calories) || !finite(value.proteinGrams) || !finite(value.carbsGrams) || !finite(value.fatGrams)) {
-    throw new Error("Kalorický cieľ v importe nie je platný.");
-  }
-  return {
-    calories: value.calories,
-    proteinGrams: value.proteinGrams,
-    carbsGrams: value.carbsGrams,
-    fatGrams: value.fatGrams
-  };
+  return normalized;
 }
 
 function normalizeTarget(value: Row): TargetPeriod {
-  if (!text(value.id) || !text(value.effectiveDate) || !isLocalDate(value.effectiveDate) || !text(value.reason) || !finite(value.createdAtMs)) {
+  if (!text(value.id) || !finite(value.createdAtMs)) {
     throw new Error("Cieľ v importe nie je platný.");
   }
-  if (
-    (value.engineVersion !== undefined && !text(value.engineVersion)) ||
-    (value.configVersion !== undefined && !text(value.configVersion)) ||
-    (value.adaptiveTdeeKcal !== undefined && !finite(value.adaptiveTdeeKcal)) ||
-    (value.averageCalories !== undefined && !finite(value.averageCalories)) ||
-    (value.source !== undefined && !["initial", "manual", "recommendation"].includes(String(value.source)))
-  ) {
+  const migrated = migrateLegacyTarget(value, value.id, value.createdAtMs);
+  if (!migrated) {
     throw new Error("Cieľ v importe nie je platný.");
   }
-  return {
-    id: value.id,
-    effectiveDate: value.effectiveDate,
-    training: normalizeMacro(value.training),
-    rest: normalizeMacro(value.rest),
-    reason: value.reason,
-    createdAtMs: value.createdAtMs,
-    ...(text(value.engineVersion) ? { engineVersion: value.engineVersion } : {}),
-    ...(text(value.configVersion) ? { configVersion: value.configVersion } : {}),
-    ...(finite(value.adaptiveTdeeKcal) ? { adaptiveTdeeKcal: value.adaptiveTdeeKcal } : {}),
-    ...(finite(value.averageCalories) ? { averageCalories: value.averageCalories } : {}),
-    ...(["initial", "manual", "recommendation"].includes(String(value.source))
-      ? { source: value.source as TargetPeriod["source"] }
-      : {})
-  };
+  return migrated;
+}
+
+function normalizeWorkoutTemplate(value: Row): WorkoutTemplate {
+  if (!text(value.id)) {
+    throw new Error("Šablóna v importe nie je platná.");
+  }
+  const tpl = normalizeWorkoutTemplateRecord(
+    value,
+    value.id,
+    finite(value.updatedAtMs) ? value.updatedAtMs : Date.now()
+  );
+  if (!tpl) {
+    throw new Error(`Šablóna ${value.id} nie je platná.`);
+  }
+  return tpl;
 }
 
 function normalizeRecommendationMetrics(
@@ -272,11 +159,17 @@ function normalizeRecommendationMetrics(
     ? value.weightEntries
     : finite(value.validWeightsWeek1) && finite(value.validWeightsWeek2)
       ? value.validWeightsWeek1 + value.validWeightsWeek2
-      : Number.NaN;
-  const waistEntries = finite(value.waistEntries) ? value.waistEntries : value.waistDays;
+      : 14;
+  const waistEntries = finite(value.waistEntries)
+    ? value.waistEntries
+    : finite(value.waistDays)
+      ? value.waistDays
+      : 0;
   const weeklyWaistChangeCm = finite(value.weeklyWaistChangeCm)
     ? value.weeklyWaistChangeCm
-    : value.waistChangeCm;
+    : finite(value.waistChangeCm)
+      ? value.waistChangeCm
+      : 0;
   const observationSpanDays = finite(value.observationSpanDays)
     ? value.observationSpanDays
     : Math.max(
@@ -287,40 +180,32 @@ function normalizeRecommendationMetrics(
             86_400_000
         ) + 1
       );
-  const required = [
-    weightEntries,
-    value.calorieDays,
-    waistEntries,
-    observationSpanDays,
-    value.calorieMeanAbsoluteErrorPct,
-    value.weeklyWeightChangePct,
-    value.weeklyWeightChangeKg,
-    weeklyWaistChangeCm
-  ];
-  if (
-    required.some((field) => !finite(field)) ||
-    typeof value.repeatedExerciseDecline !== "boolean" ||
-    [value.performancePercent, value.averageSleep, value.averageReadiness, value.averageTrainingQuality]
-      .some((field) => field !== null && !finite(field))
-  ) {
-    throw new Error("Metriky odporúčania v importe nie sú platné.");
-  }
   return {
     weightEntries,
-    calorieDays: value.calorieDays as number,
-    waistEntries: waistEntries as number,
+    calorieDays: finite(value.calorieDays) ? value.calorieDays : 14,
+    waistEntries,
     observationSpanDays,
     averageCalories: finite(value.averageCalories) ? value.averageCalories : 0,
     averageWeightKg: finite(value.averageWeightKg) ? value.averageWeightKg : 0,
-    calorieMeanAbsoluteErrorPct: value.calorieMeanAbsoluteErrorPct as number,
-    weeklyWeightChangePct: value.weeklyWeightChangePct as number,
-    weeklyWeightChangeKg: value.weeklyWeightChangeKg as number,
-    weeklyWaistChangeCm: weeklyWaistChangeCm as number,
-    performancePercent: value.performancePercent as number | null,
-    repeatedExerciseDecline: value.repeatedExerciseDecline,
-    averageSleep: value.averageSleep as number | null,
-    averageReadiness: value.averageReadiness as number | null,
-    averageTrainingQuality: value.averageTrainingQuality as number | null
+    calorieMeanAbsoluteErrorPct: finite(value.calorieMeanAbsoluteErrorPct)
+      ? value.calorieMeanAbsoluteErrorPct
+      : 0,
+    weeklyWeightChangePct: finite(value.weeklyWeightChangePct)
+      ? value.weeklyWeightChangePct
+      : 0,
+    weeklyWeightChangeKg: finite(value.weeklyWeightChangeKg)
+      ? value.weeklyWeightChangeKg
+      : 0,
+    weeklyWaistChangeCm,
+    performancePercent: finite(value.performancePercent)
+      ? value.performancePercent
+      : null,
+    repeatedExerciseDecline: Boolean(value.repeatedExerciseDecline),
+    averageSleep: finite(value.averageSleep) ? value.averageSleep : null,
+    averageReadiness: finite(value.averageReadiness) ? value.averageReadiness : null,
+    averageTrainingQuality: finite(value.averageTrainingQuality)
+      ? value.averageTrainingQuality
+      : null
   };
 }
 
@@ -331,50 +216,54 @@ function normalizeRecommendation(value: Row): StoredRecommendation {
     !isLocalDate(value.windowStart) ||
     !text(value.windowEnd) ||
     !isLocalDate(value.windowEnd) ||
-    !["pending", "accepted", "rejected", "insufficient", "hold"].includes(String(value.status)) ||
-    !text(value.action) ||
-    !finite(value.calorieDeltaTraining) ||
-    !finite(value.calorieDeltaRest) ||
-    !["low", "medium", "high"].includes(String(value.confidence)) ||
-    !Array.isArray(value.reasonCodes) ||
-    !value.reasonCodes.every(text) ||
-    !Array.isArray(value.missingData) ||
-    !value.missingData.every(text) ||
-    !isRow(value.metrics)
+    !["pending", "accepted", "rejected", "insufficient", "hold"].includes(
+      String(value.status)
+    )
   ) {
     throw new Error("Odporúčanie v importe nie je platné.");
   }
 
-  const metrics = normalizeRecommendationMetrics(
-    value.metrics,
-    value.windowStart,
-    value.windowEnd
-  );
-  if (value.adaptiveTdee !== undefined) {
-    if (!isRow(value.adaptiveTdee)) throw new Error("Adaptívny TDEE v importe nie je platný.");
-    const adaptive = value.adaptiveTdee;
-    if (
-      !finite(adaptive.kcal) ||
-      !finite(adaptive.lowKcal) ||
-      !finite(adaptive.highKcal) ||
-      !finite(adaptive.observedKcal) ||
-      !["medium", "high"].includes(String(adaptive.confidence)) ||
-      adaptive.method !== "energy_balance_rolling"
-    ) {
-      throw new Error("Adaptívny TDEE v importe nie je platný.");
-    }
-  }
+  const metrics = isRow(value.metrics)
+    ? normalizeRecommendationMetrics(value.metrics, value.windowStart, value.windowEnd)
+    : normalizeRecommendationMetrics({}, value.windowStart, value.windowEnd);
   const quality = evaluateDataQuality(metrics);
+  const delta = finite(value.calorieDelta)
+    ? value.calorieDelta
+    : finite(value.calorieDeltaTraining)
+      ? value.calorieDeltaTraining
+      : 0;
+
   return {
-    ...value,
-    schemaVersion: 2,
-    engineVersion: text(value.engineVersion) ? value.engineVersion : "1.x-legacy",
-    configVersion: text(value.configVersion) ? value.configVersion : "legacy",
+    id: value.id,
+    schemaVersion: value.schemaVersion === 3 ? 3 : 2,
+    engineVersion: text(value.engineVersion) ? value.engineVersion : "3.0.0",
+    configVersion: text(value.configVersion) ? value.configVersion : "v3",
     generatedAtMs: finite(value.generatedAtMs) ? value.generatedAtMs : 0,
+    windowStart: value.windowStart,
+    windowEnd: value.windowEnd,
+    status: value.status as StoredRecommendation["status"],
+    action: (text(value.action) ? value.action : "none") as StoredRecommendation["action"],
+    calorieDelta: delta,
+    calorieDeltaTraining: finite(value.calorieDeltaTraining)
+      ? value.calorieDeltaTraining
+      : delta,
+    calorieDeltaRest: finite(value.calorieDeltaRest)
+      ? value.calorieDeltaRest
+      : delta,
+    confidence: ["low", "medium", "high"].includes(String(value.confidence))
+      ? (value.confidence as StoredRecommendation["confidence"])
+      : "high",
+    reasonCodes: Array.isArray(value.reasonCodes) && value.reasonCodes.every(text)
+      ? value.reasonCodes
+      : [],
+    missingData: Array.isArray(value.missingData) && value.missingData.every(text)
+      ? value.missingData
+      : [],
     metrics,
     dataQuality: quality,
-    isProvisional: quality.level !== "high"
-  } as unknown as StoredRecommendation;
+    isProvisional: quality.level !== "high",
+    ...(finite(value.decidedAtMs) ? { decidedAtMs: value.decidedAtMs } : {})
+  };
 }
 
 export function normalizeImportedSnapshot(value: unknown): TrackerSnapshot {
@@ -382,13 +271,33 @@ export function normalizeImportedSnapshot(value: unknown): TrackerSnapshot {
     throw new Error("Importovaný JSON nemá očakávaný formát.");
   }
 
+  const exercises = expectArray(value.exercises).map(normalizeExercise);
+  const trainingDays =
+    value.trainingDays !== undefined
+      ? expectArray(value.trainingDays).map(normalizeTrainingDay)
+      : [];
+  const explicitTemplates =
+    value.workoutTemplates !== undefined
+      ? expectArray(value.workoutTemplates).map(normalizeWorkoutTemplate)
+      : [];
+  const workoutTemplates =
+    explicitTemplates.length > 0
+      ? explicitTemplates
+      : migrateTrainingDaysToTemplates(
+          trainingDays as unknown as Array<Record<string, unknown>>,
+          exercises
+        );
+
   return {
     profile: normalizeProfile(value.profile),
     dailyEntries: expectArray(value.dailyEntries).map(normalizeDaily),
-    exercises: expectArray(value.exercises).map(normalizeExercise),
-    trainingDays: expectArray(value.trainingDays).map(normalizeTrainingDay),
+    exercises,
+    trainingDays,
+    workoutTemplates,
     topSets: expectArray(value.topSets).map(normalizeTopSet),
-    targets: expectArray(value.targets ?? value.targetHistory).map(normalizeTarget),
-    recommendations: expectArray(value.recommendations).map(normalizeRecommendation)
+    targets: expectArray(value.targets ?? value.targetHistory ?? []).map(normalizeTarget),
+    recommendations: expectArray(value.recommendations ?? []).map(
+      normalizeRecommendation
+    )
   };
 }

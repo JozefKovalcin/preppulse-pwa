@@ -40,6 +40,7 @@ const firestore = vi.hoisted(() => {
 
 vi.mock("firebase/firestore", () => ({
   collection: firestore.collection,
+  deleteDoc: vi.fn(() => Promise.resolve()),
   doc: firestore.doc,
   getDoc: firestore.getDoc,
   getDocs: firestore.getDocs,

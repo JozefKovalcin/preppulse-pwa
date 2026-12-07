@@ -17,6 +17,7 @@ export const EMPTY_SNAPSHOT: TrackerSnapshot = {
   dailyEntries: [],
   exercises: [],
   trainingDays: [],
+  workoutTemplates: [],
   topSets: [],
   targets: [],
   recommendations: []
