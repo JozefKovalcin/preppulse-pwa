@@ -5,6 +5,13 @@ const slovakCollator = new Intl.Collator("sk", {
   numeric: true
 });
 
+function foldAccents(text: string): string {
+  return text
+    .toLocaleLowerCase("sk")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
+
 export function compareExercisesByGroupAndName(
   left: Exercise,
   right: Exercise
@@ -20,10 +27,8 @@ export function sortExercisesByGroupAndName(exercises: Exercise[]) {
 }
 
 export function exerciseMatchesSearch(exercise: Exercise, search: string) {
-  const query = search.trim().toLocaleLowerCase("sk");
+  const query = foldAccents(search.trim());
   if (!query) return true;
 
-  return `${exercise.muscleGroup} ${exercise.name}`
-    .toLocaleLowerCase("sk")
-    .includes(query);
+  return foldAccents(`${exercise.muscleGroup} ${exercise.name}`).includes(query);
 }
