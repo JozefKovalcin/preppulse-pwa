@@ -4,22 +4,21 @@ import { CALIBRATION_PROFILE, DEFAULT_EXERCISES, DEFAULT_TRAINING_DAYS } from ".
 import { makeDailyEntry, makeExercise, makeTopSet } from "../test/fixtures";
 
 describe("default tracker data", () => {
-  it("starts the rolling lean-bulk profile on 2026-06-19", () => {
+  it("starts the v3 PrepPulse profile on 2026-06-19", () => {
     expect(CALIBRATION_PROFILE).toMatchObject({
       startDate: "2026-06-19",
-      startingWeightKg: 81.4,
-      trainingCalories: 2900,
-      restCalories: 2700,
-      proteinGrams: 147,
-      fatGrams: 65,
-      targetGainMinPct: 0.05,
-      targetGainMaxPct: 0.25,
-      schemaVersion: 2,
-      nutrition: expect.objectContaining({
-        phase: "lean_bulk",
-        proteinGPerKg: 1.8,
-        fatGPerKg: 0.8
-      })
+      startingWeightKg: 84.5,
+      phase: "cut",
+      preset: "cut_lean",
+      schemaVersion: 3,
+      calorieFloorKcal: 1400,
+      tolerancePctPoints: 0.15,
+      dailyTargets: {
+        calories: 2100,
+        proteinGrams: 190,
+        carbsGrams: 234,
+        fatGrams: 45
+      }
     });
     expect(CALIBRATION_PROFILE).not.toHaveProperty("evaluationDays");
   });

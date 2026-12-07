@@ -1,14 +1,34 @@
-import type { Exercise, TrackerProfile, TrainingDayPlan } from "./types";
+import type {
+  Exercise,
+  TrackerProfile,
+  TrainingDayPlan,
+  WorkoutTemplate
+} from "./types";
 import { RECOMMENDATION_CONFIG } from "./recommendationConfig";
 
 export const CALIBRATION_PROFILE: TrackerProfile = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   startDate: "2026-06-19",
-  startingWeightKg: 81.4,
-  trainingCalories: 2900,
-  restCalories: 2700,
-  proteinGrams: 147,
-  fatGrams: 65,
+  startingWeightKg: 84.5,
+  phase: "cut",
+  preset: "cut_lean",
+  phaseStartedAtDate: "2026-06-19",
+  dailyTargets: {
+    calories: 2100,
+    proteinGrams: 190,
+    carbsGrams: 234,
+    fatGrams: 45
+  },
+  tolerancePctPoints: 0.15,
+  calorieFloorKcal: 1400,
+  waterFluctuation: false,
+  redWarningSigns: false,
+  activityFactor: RECOMMENDATION_CONFIG.defaultActivityFactor,
+  // Transitional v2 mirror fields kept until legacy callers are retired
+  trainingCalories: 2100,
+  restCalories: 2100,
+  proteinGrams: 190,
+  fatGrams: 45,
   targetGainMinPct: RECOMMENDATION_CONFIG.targetGainMinPctPerWeek,
   targetGainMaxPct: RECOMMENDATION_CONFIG.targetGainMaxPctPerWeek,
   nutrition: {
@@ -17,8 +37,7 @@ export const CALIBRATION_PROFILE: TrackerProfile = {
     activityFactor: RECOMMENDATION_CONFIG.defaultActivityFactor,
     proteinGPerKg: RECOMMENDATION_CONFIG.defaultProteinGPerKg,
     fatGPerKg: RECOMMENDATION_CONFIG.defaultFatGPerKg,
-    trainingDayPremiumKcal:
-      RECOMMENDATION_CONFIG.defaultTrainingDayPremiumKcal
+    trainingDayPremiumKcal: 0
   }
 };
 
@@ -51,6 +70,56 @@ export const DEFAULT_EXERCISES: Exercise[] = mainExerciseRows.map(
   })
 );
 
+export const DEFAULT_WORKOUT_TEMPLATES: WorkoutTemplate[] = [
+  {
+    id: "push-a",
+    name: "Push A",
+    order: 0,
+    exercises: [
+      { exerciseId: "flat-bench-press", targetSets: 3 },
+      { exerciseId: "incline-db-press", targetSets: 3 },
+      { exerciseId: "cable-lateral-raise", targetSets: 3 }
+    ],
+    updatedAtMs: 1
+  },
+  {
+    id: "pull-a",
+    name: "Pull A",
+    order: 1,
+    exercises: [
+      { exerciseId: "chest-supported-row", targetSets: 3 },
+      { exerciseId: "lat-pulldown", targetSets: 3 },
+      { exerciseId: "chin-row", targetSets: 3 }
+    ],
+    updatedAtMs: 1
+  },
+  {
+    id: "legs-a",
+    name: "Legs A",
+    order: 2,
+    exercises: [
+      { exerciseId: "hack-squat-leg-press", targetSets: 3 },
+      { exerciseId: "rdl", targetSets: 3 },
+      { exerciseId: "seated-lying-leg-curl", targetSets: 3 },
+      { exerciseId: "standing-calf-raise", targetSets: 3 }
+    ],
+    updatedAtMs: 1
+  },
+  {
+    id: "upper-b",
+    name: "Upper B",
+    order: 3,
+    exercises: [
+      { exerciseId: "machine-chest-press", targetSets: 3 },
+      { exerciseId: "lat-pulldown", targetSets: 3 },
+      { exerciseId: "cable-lateral-raise", targetSets: 3 },
+      { exerciseId: "cable-crunch", targetSets: 3 }
+    ],
+    updatedAtMs: 1
+  }
+];
+
+/** @deprecated Legacy v2 schedule retained only for v2->v3 migration fallback. */
 export const DEFAULT_TRAINING_DAYS: TrainingDayPlan[] = [
   {
     weekday: 1,
