@@ -27,7 +27,7 @@ describe("calculateE1Rm", () => {
 });
 
 describe("summarizePerformance", () => {
-  it("compares the average e1RM of two working sets", () => {
+  it("compares the best completed e1RM across working sets", () => {
     const summary = summarizePerformance(
       [
         makeTopSet({
@@ -58,7 +58,7 @@ describe("summarizePerformance", () => {
       "2026-06-18"
     );
 
-    expect(summary.items[0]?.percentChange).toBeCloseTo(10);
+    expect(summary.items[0]?.percentChange).toBeCloseTo(12);
   });
 
   it("summarizes positive changes for two exercises with an equal-weight mean", () => {

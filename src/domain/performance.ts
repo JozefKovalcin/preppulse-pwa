@@ -1,6 +1,12 @@
-import { subDays } from "date-fns";
-import { fromLocalDate } from "./date";
-import type { LocalDate, TopSet } from "./types";
+import { addDays, subDays } from "date-fns";
+import { formatDisplayDate, fromLocalDate, toLocalDate } from "./date";
+import type {
+  DailyEntry,
+  LocalDate,
+  NutritionPhase,
+  TopSet,
+  WorkingSet
+} from "./types";
 
 export interface ExercisePerformance {
   exerciseId: string;
@@ -18,30 +24,440 @@ export interface PerformanceSummary {
   repeatedDeclineExerciseIds: string[];
 }
 
+export type ExercisePhaseStatus =
+  | "progressed"
+  | "maintained"
+  | "minor_dip"
+  | "declining"
+  | "no_data";
+
+export interface ExercisePhaseEvaluation {
+  exerciseId: string;
+  current?: TopSet;
+  previous?: TopSet;
+  phaseBaseline?: TopSet;
+  deltaPrevPct: number | null;
+  deltaBaselinePct: number | null;
+  relativeStrengthDeltaPct: number | null;
+  status: ExercisePhaseStatus;
+  tone: "positive" | "neutral" | "warning" | "negative";
+  badgeLabel: string;
+  detailText: string;
+  suggestionText: string;
+}
+
+export interface PhasePerformanceSummary {
+  overallPercent: number | null;
+  relativeStrengthPercent: number | null;
+  comparableExercises: number;
+  items: ExercisePhaseEvaluation[];
+  repeatedDeclineExerciseIds: string[];
+}
+
 export function calculateE1Rm(weightKg: number, reps: number): number {
   return weightKg * (1 + reps / 30);
 }
 
+export function completedWorkingSets(set: TopSet): WorkingSet[] {
+  if (set.sets && set.sets.length > 0) {
+    return set.sets.filter((item) => item.completed !== false);
+  }
+  return [
+    {
+      weightKg: set.weightKg,
+      reps: set.reps,
+      rir: set.rir,
+      estimated1RmKg: set.estimated1RmKg,
+      completed: true
+    }
+  ];
+}
+
+export function bestCompletedSet(sets: WorkingSet[]): WorkingSet | null {
+  const completed = sets.filter((item) => item.completed !== false);
+  if (completed.length === 0) return null;
+  return completed.reduce((best, candidate) =>
+    candidate.estimated1RmKg > best.estimated1RmKg ? candidate : best
+  );
+}
+
 export function workoutE1Rm(set: TopSet): number {
-  const values = set.sets?.map((item) => item.estimated1RmKg);
-  return values?.length
-    ? values.reduce((sum, value) => sum + value, 0) / values.length
-    : set.estimated1RmKg;
+  const best = bestCompletedSet(completedWorkingSets(set));
+  return best ? best.estimated1RmKg : set.estimated1RmKg;
 }
 
 function workoutRir(set: TopSet): number {
-  const values = set.sets?.map((item) => item.rir);
-  return values?.length
-    ? values.reduce((sum, value) => sum + value, 0) / values.length
-    : set.rir;
+  const best = bestCompletedSet(completedWorkingSets(set));
+  return best ? best.rir : set.rir;
 }
 
 function percentChange(current: TopSet, previous: TopSet): number {
-  return (
-    ((workoutE1Rm(current) - workoutE1Rm(previous)) /
-      workoutE1Rm(previous)) *
-    100
+  const prevVal = workoutE1Rm(previous);
+  if (!Number.isFinite(prevVal) || prevVal <= 0) return 0;
+  return ((workoutE1Rm(current) - prevVal) / prevVal) * 100;
+}
+
+function weightNearDate(
+  entries: DailyEntry[],
+  targetDate: LocalDate
+): number | null {
+  const target = fromLocalDate(targetDate);
+  const start = subDays(target, 6);
+  const valid = entries
+    .filter(
+      (entry) =>
+        entry.weightKg !== undefined &&
+        Number.isFinite(entry.weightKg) &&
+        entry.date <= targetDate
+    )
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const windowWeights = valid
+    .filter((entry) => fromLocalDate(entry.date) >= start)
+    .map((entry) => entry.weightKg!);
+
+  if (windowWeights.length > 0) {
+    return (
+      windowWeights.reduce((sum, item) => sum + item, 0) / windowWeights.length
+    );
+  }
+  return valid.at(-1)?.weightKg ?? null;
+}
+
+function fmtSetBrief(set: TopSet): string {
+  const best = bestCompletedSet(completedWorkingSets(set));
+  const w = best?.weightKg ?? set.weightKg;
+  const r = best?.reps ?? set.reps;
+  const rir = best?.rir ?? set.rir;
+  return `${w} kg × ${r} @ RIR ${rir}`;
+}
+
+export function evaluateExerciseInPhase(params: {
+  exerciseId: string;
+  sets: TopSet[];
+  dailyEntries: DailyEntry[];
+  phase: NutritionPhase;
+  phaseStartedAtDate: LocalDate;
+  asOfDate: LocalDate;
+}): ExercisePhaseEvaluation {
+  const { exerciseId, sets, dailyEntries, phase, phaseStartedAtDate, asOfDate } =
+    params;
+  const end = fromLocalDate(asOfDate);
+  const exerciseSets = [...sets]
+    .filter(
+      (item) =>
+        item.exerciseId === exerciseId &&
+        fromLocalDate(item.date) <= end &&
+        completedWorkingSets(item).length > 0
+    )
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        a.updatedAtMs - b.updatedAtMs ||
+        a.id.localeCompare(b.id)
+    );
+
+  const current = exerciseSets.at(-1);
+  const previous = exerciseSets.length >= 2 ? exerciseSets.at(-2) : undefined;
+  const beforePrevious =
+    exerciseSets.length >= 3 ? exerciseSets.at(-3) : undefined;
+
+  if (!current || !previous) {
+    const prevHint = current ? `Posledný záznam: ${fmtSetBrief(current)}` : "Zatiaľ bez histórie cviku.";
+    return {
+      exerciseId,
+      current,
+      status: "no_data",
+      tone: "neutral",
+      badgeLabel: "Zbieraj dáta",
+      deltaPrevPct: null,
+      deltaBaselinePct: null,
+      relativeStrengthDeltaPct: null,
+      detailText: prevHint,
+      suggestionText:
+        phase === "lean_bulk"
+          ? "Zapíš prvý tréning pre nastavenie cieľa progresu."
+          : "Po druhom tréningu vyhodnotíme udržanie sily vo fáze."
+    };
+  }
+
+  const phaseWindowEnd = toLocalDate(
+    addDays(fromLocalDate(phaseStartedAtDate), 13)
   );
+  const priorSets = exerciseSets.slice(0, -1);
+  const earlyPhaseSets = priorSets.filter(
+    (item) => item.date >= phaseStartedAtDate && item.date <= phaseWindowEnd
+  );
+  const prePhaseSet = priorSets
+    .filter((item) => item.date < phaseStartedAtDate)
+    .at(-1);
+
+  const phaseBaseline =
+    earlyPhaseSets.length > 0
+      ? earlyPhaseSets.reduce((best, candidate) =>
+          workoutE1Rm(candidate) > workoutE1Rm(best) ? candidate : best
+        )
+      : prePhaseSet ?? priorSets[0];
+
+  const deltaPrevPct = percentChange(current, previous);
+  const deltaBaselinePct = phaseBaseline
+    ? percentChange(current, phaseBaseline)
+    : deltaPrevPct;
+
+  const baseWeight = phaseBaseline
+    ? weightNearDate(dailyEntries, phaseBaseline.date)
+    : null;
+    const currWeight = weightNearDate(dailyEntries, current.date);
+  const relativeStrengthDeltaPct =
+    phaseBaseline &&
+    baseWeight !== null &&
+    currWeight !== null &&
+    baseWeight > 0 &&
+    currWeight > 0
+      ? ((workoutE1Rm(current) / currWeight -
+          workoutE1Rm(phaseBaseline) / baseWeight) /
+          (workoutE1Rm(phaseBaseline) / baseWeight)) *
+        100
+      : null;
+
+  const prevVsBeforePrevPct = beforePrevious
+    ? percentChange(previous, beforePrevious)
+    : null;
+  const prevVsBasePct = phaseBaseline
+    ? percentChange(previous, phaseBaseline)
+    : null;
+
+  const weightDeltaNote =
+    baseWeight !== null && currWeight !== null
+      ? ` (váha ${(currWeight - baseWeight) >= 0 ? "+" : ""}${(currWeight - baseWeight).toFixed(1)} kg)`
+      : "";
+  const contextDetail = phaseBaseline
+    ? `Minule: ${fmtSetBrief(previous)} · Štart fázy (${formatDisplayDate(phaseBaseline.date)}): ${fmtSetBrief(phaseBaseline)}${weightDeltaNote}`
+    : `Minule: ${fmtSetBrief(previous)}`;
+
+  if (phase === "cut" || phase === "maintenance") {
+    const isTwoStepDrop =
+      (prevVsBeforePrevPct !== null &&
+        prevVsBeforePrevPct <= -3.0 &&
+        deltaPrevPct <= -3.0) ||
+      (deltaPrevPct < -1.0 &&
+        prevVsBasePct !== null &&
+        prevVsBasePct <= -4.5 &&
+        deltaBaselinePct <= -4.5 &&
+        (relativeStrengthDeltaPct === null || relativeStrengthDeltaPct < -1.5));
+
+    if (isTwoStepDrop) {
+      return {
+        exerciseId,
+        current,
+        previous,
+        phaseBaseline,
+        deltaPrevPct,
+        deltaBaselinePct,
+        relativeStrengthDeltaPct,
+        status: "declining",
+        tone: "negative",
+        badgeLabel: "Pokles sily · skontroluj regeneráciu",
+        detailText: contextDetail,
+        suggestionText: "Sila klesla opakovane. Zváž kontrolu únavy a deficitu."
+      };
+    }
+
+    if (deltaPrevPct >= 1.0 && deltaBaselinePct >= 0) {
+      return {
+        exerciseId,
+        current,
+        previous,
+        phaseBaseline,
+        deltaPrevPct,
+        deltaBaselinePct,
+        relativeStrengthDeltaPct,
+        status: "progressed",
+        tone: "positive",
+        badgeLabel:
+          phase === "cut"
+            ? "Progres v diéte · skvelý výkon"
+            : "Sila rastie",
+        detailText: contextDetail,
+        suggestionText: "Výborný signál ochrany svalovej hmoty."
+      };
+    }
+
+    const maintainedWithinBand =
+      deltaPrevPct >= -2.5 &&
+      (deltaBaselinePct >= -3.5 ||
+        (relativeStrengthDeltaPct !== null && relativeStrengthDeltaPct >= -1.0));
+
+    if (maintainedWithinBand) {
+      return {
+        exerciseId,
+        current,
+        previous,
+        phaseBaseline,
+        deltaPrevPct,
+        deltaBaselinePct,
+        relativeStrengthDeltaPct,
+        status: "maintained",
+        tone: "positive",
+        badgeLabel:
+          phase === "cut"
+            ? "Sila udržaná (cieľ v cute splnený)"
+            : "Sila stabilná",
+        detailText: contextDetail,
+        suggestionText: "Udrž výkon z minulého tréningu s čistou technikou."
+      };
+    }
+
+    return {
+      exerciseId,
+      current,
+      previous,
+      phaseBaseline,
+      deltaPrevPct,
+      deltaBaselinePct,
+      relativeStrengthDeltaPct,
+      status: "minor_dip",
+      tone: "warning",
+      badgeLabel: "Mierny výkyv · sleduj ďalší tréning",
+      detailText: contextDetail,
+      suggestionText: "Jednorazový pokles v diéte je bežný; potvrď trend ďalším tréningom."
+    };
+  }
+
+  // Lean Bulk semantics
+  const bestPrev = bestCompletedSet(completedWorkingSets(previous));
+  const bestWeight = bestPrev?.weightKg ?? previous.weightKg;
+  const bestReps = bestPrev?.reps ?? previous.reps;
+  const bulkPrompt = `Cieľ v bulku: skús +1 opak. (${bestWeight} kg × ${bestReps + 1}) alebo +2,5 kg`;
+
+  if (
+    deltaPrevPct <= -2.5 &&
+    prevVsBeforePrevPct !== null &&
+    prevVsBeforePrevPct <= -2.5
+  ) {
+    return {
+      exerciseId,
+      current,
+      previous,
+      phaseBaseline,
+      deltaPrevPct,
+      deltaBaselinePct,
+      relativeStrengthDeltaPct,
+      status: "declining",
+      tone: "negative",
+      badgeLabel: "Opakovaný pokles výkonu",
+      detailText: contextDetail,
+      suggestionText: "Skontroluj spánok, objem sérií a kalorický nadbytok."
+    };
+  }
+
+  if (deltaPrevPct >= 0.5) {
+    return {
+      exerciseId,
+      current,
+      previous,
+      phaseBaseline,
+      deltaPrevPct,
+      deltaBaselinePct,
+      relativeStrengthDeltaPct,
+      status: "progressed",
+      tone: "positive",
+      badgeLabel: "Progres · výkon hore",
+      detailText: contextDetail,
+      suggestionText: bulkPrompt
+    };
+  }
+
+  if (deltaPrevPct < -2.0) {
+    return {
+      exerciseId,
+      current,
+      previous,
+      phaseBaseline,
+      deltaPrevPct,
+      deltaBaselinePct,
+      relativeStrengthDeltaPct,
+      status: "minor_dip",
+      tone: "warning",
+      badgeLabel: "Mierny výkyv",
+      detailText: contextDetail,
+      suggestionText: "Dnes daj dôraz na techniku a regeneráciu."
+    };
+  }
+
+  return {
+    exerciseId,
+    current,
+    previous,
+    phaseBaseline,
+    deltaPrevPct,
+    deltaBaselinePct,
+    relativeStrengthDeltaPct,
+    status: "maintained",
+    tone: "neutral",
+    badgeLabel: "Stabilné",
+    detailText: contextDetail,
+    suggestionText: bulkPrompt
+  };
+}
+
+export function summarizePhasePerformance(params: {
+  sets: TopSet[];
+  dailyEntries: DailyEntry[];
+  phase: NutritionPhase;
+  phaseStartedAtDate: LocalDate;
+  endDate: LocalDate;
+}): PhasePerformanceSummary {
+  const { sets, dailyEntries, phase, phaseStartedAtDate, endDate } = params;
+  const end = fromLocalDate(endDate);
+  const recentWindowStart = subDays(end, 13);
+
+  const exerciseIds = Array.from(
+    new Set(
+      sets
+        .filter((set) => {
+          const d = fromLocalDate(set.date);
+          return d >= recentWindowStart && d <= end;
+        })
+        .map((set) => set.exerciseId)
+    )
+  ).sort();
+
+  const evaluations = exerciseIds
+    .map((exerciseId) =>
+      evaluateExerciseInPhase({
+        exerciseId,
+        sets,
+        dailyEntries,
+        phase,
+        phaseStartedAtDate,
+        asOfDate: endDate
+      })
+    )
+    .filter((item) => item.status !== "no_data");
+
+  const deltas = evaluations
+    .map((item) => item.deltaPrevPct)
+    .filter((v): v is number => v !== null && Number.isFinite(v));
+  const relDeltas = evaluations
+    .map((item) => item.relativeStrengthDeltaPct)
+    .filter((v): v is number => v !== null && Number.isFinite(v));
+
+  return {
+    overallPercent:
+      deltas.length === 0
+        ? null
+        : deltas.reduce((sum, v) => sum + v, 0) / deltas.length,
+    relativeStrengthPercent:
+      relDeltas.length === 0
+        ? null
+        : relDeltas.reduce((sum, v) => sum + v, 0) / relDeltas.length,
+    comparableExercises: evaluations.length,
+    items: evaluations,
+    repeatedDeclineExerciseIds: evaluations
+      .filter((item) => item.status === "declining")
+      .map((item) => item.exerciseId)
+  };
 }
 
 export function summarizePerformance(

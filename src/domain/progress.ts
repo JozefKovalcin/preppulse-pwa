@@ -1,10 +1,17 @@
 import { subDays } from "date-fns";
 import { fromLocalDate } from "./date";
 import { workoutE1Rm } from "./performance";
+import { resolveDailyEntryCalories } from "./phasePresets";
 import type { DailyEntry, LocalDate, TopSet } from "./types";
 
-export type ProgressRange = 7 | 30 | 90 | "all";
-export type DailyMetric = "weightKg" | "waistCm" | "calories";
+export type ProgressRange = 7 | 14 | 30 | 90 | "all";
+export type DailyMetric =
+  | "weightKg"
+  | "waistCm"
+  | "calories"
+  | "proteinGrams"
+  | "carbsGrams"
+  | "fatGrams";
 
 export interface ProgressPoint {
   date: LocalDate;
@@ -27,7 +34,10 @@ export function buildDailySeries(
   return entries
     .filter((entry) => inRange(entry.date, endDate, range))
     .flatMap((entry) => {
-      const value = entry[metric];
+      const value =
+        metric === "calories"
+          ? resolveDailyEntryCalories(entry)
+          : entry[metric];
       return Number.isFinite(value)
         ? [{ date: entry.date, value: value as number }]
         : [];
@@ -42,9 +52,9 @@ export function buildStrengthSeries(
   range: ProgressRange
 ): ProgressPoint[] {
   return sets
-    .filter((set) =>
-      set.exerciseId === exerciseId &&
-      inRange(set.date, endDate, range)
+    .filter(
+      (set) =>
+        set.exerciseId === exerciseId && inRange(set.date, endDate, range)
     )
     .map((set) => ({ date: set.date, value: workoutE1Rm(set) }))
     .sort((left, right) => left.date.localeCompare(right.date));
