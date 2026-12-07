@@ -1,33 +1,30 @@
 import { format, subDays } from "date-fns";
 import { sk } from "date-fns/locale";
-import { useRef, useState, type FormEvent } from "react";
-import { calculateMacros, resolveDayType } from "../../domain/macros";
-import { summarizePerformance } from "../../domain/performance";
+import { useEffect, useState, type FormEvent } from "react";
+import { evaluatePhaseCoach } from "../../domain/coachingEngine";
 import {
-  classifyCalorieAdherence,
-  classifyStrengthTrend,
-  classifyWaistTrend,
-  classifyWeightTrend
-} from "../../domain/trends";
-import type { DailyEntry, DayType } from "../../domain/types";
+  formatDisplayDate,
+  fromLocalDate,
+  isLocalDate,
+  toLocalDate
+} from "../../domain/date";
+import { summarizePhasePerformance } from "../../domain/performance";
+import {
+  PHASE_PRESETS,
+  resolveDailyEntryCalories,
+  resolveTargetRateRange
+} from "../../domain/phasePresets";
+import type { DailyEntry, LocalDate } from "../../domain/types";
 import { validateDailyEntry } from "../../domain/validation";
-import type { TrackerDataSource, TrackerSnapshot } from "../../data/trackerData";
-import { formatDisplayDate, fromLocalDate, toLocalDate } from "../../domain/date";
-import { NumberStepper } from "../components/NumberStepper";
-import { RecommendationCard } from "../components/RecommendationCard";
-import {
-  average,
-  currentTargetPeriod,
-  fmt,
-  numberOrUndefined,
-  recentDates,
-  targetForEntry,
-  targetsForDate,
-  trend
-} from "../helpers";
-import { buildRecommendationDataSummary } from "../insights";
-import { StatCard } from "../ui/StatCard";
+import type {
+  TrackerDataSource,
+  TrackerSnapshot
+} from "../../data/trackerData";
+import { HeroTargetRingCard } from "../components/HeroTargetRingCard";
+import { PhaseCoachCard } from "../components/PhaseCoachCard";
+import { dailyTargetForDate } from "../helpers";
 import { SyncBadge } from "../ui/SyncBadge";
+import { useToast } from "../ui/Toast";
 
 interface TodayScreenProps {
   snapshot: TrackerSnapshot;
@@ -38,101 +35,201 @@ interface TodayScreenProps {
   onSettings(): void;
 }
 
-function validValues(values: Array<number | undefined>) {
-  return values.filter((value): value is number => Number.isFinite(value));
+function parseOptionalInput(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const num = Number(trimmed.replace(",", "."));
+  return Number.isFinite(num) ? num : Number.NaN;
 }
 
-function valueChange(values: Array<number | undefined>) {
-  const valid = validValues(values);
-  return valid.length < 2 ? Number.NaN : valid.at(-1)! - valid[0];
-}
-
-function weightChangePct(values: Array<number | undefined>) {
-  const valid = validValues(values);
-  if (valid.length < 2 || valid[0] === 0) return Number.NaN;
-  return ((valid.at(-1)! - valid[0]) / valid[0]) * 100;
-}
-
-function slovakCount(count: number, one: string, few: string, many: string) {
-  if (count === 1) return `${count} ${one}`;
-  if (count >= 2 && count <= 4) return `${count} ${few}`;
-  return `${count} ${many}`;
+function formatRangeSubtitle(minPct: number, maxPct: number): string {
+  const fmtVal = (v: number) => {
+    const sign = v < 0 ? "−" : v > 0 ? "+" : "";
+    return `${sign}${Math.abs(v).toLocaleString("sk-SK", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    })}`;
+  };
+  return `${fmtVal(minPct)} až ${fmtVal(maxPct)} %/týž.`;
 }
 
 export function TodayScreen({
   snapshot,
   data,
   uid,
-  now,
-  onTraining,
-  onSettings
+  now
 }: TodayScreenProps) {
+  const { showToast } = useToast();
   const today = toLocalDate(now);
-  const [date, setDate] = useState(today);
+  const [date, setDate] = useState<LocalDate>(today);
+  const profile = snapshot.profile!;
   const entry = snapshot.dailyEntries.find((item) => item.date === date);
-  const scheduledType = resolveDayType(date, snapshot.trainingDays);
-  const [dayTypeOverride, setDayTypeOverride] = useState<DayType | null>(null);
+
+  const [weightText, setWeightText] = useState(() =>
+    entry?.weightKg !== undefined ? String(entry.weightKg) : ""
+  );
+  const [kcalText, setKcalText] = useState(() =>
+    entry?.calories !== undefined ? String(entry.calories) : ""
+  );
+  const [pText, setPText] = useState(() =>
+    entry?.proteinGrams !== undefined ? String(entry.proteinGrams) : ""
+  );
+  const [cText, setCText] = useState(() =>
+    entry?.carbsGrams !== undefined ? String(entry.carbsGrams) : ""
+  );
+  const [fText, setFText] = useState(() =>
+    entry?.fatGrams !== undefined ? String(entry.fatGrams) : ""
+  );
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState("");
-  const caloriesInputRef = useRef<HTMLInputElement>(null);
-  const dayType = dayTypeOverride ?? entry?.dayTypeOverride ?? scheduledType;
-  const target = targetsForDate(snapshot.targets, date, dayType);
-  const previousDate = toLocalDate(subDays(fromLocalDate(date), 1));
-  const previousEntry = snapshot.dailyEntries.find((item) => item.date === previousDate);
-  const previousCalories = previousEntry?.calories;
-  const recommendationData = buildRecommendationDataSummary(snapshot, today);
-  const recommendationDataRows = [
-    ["Hmotnosť", slovakCount(recommendationData.weightDays, "záznam", "záznamy", "záznamov")],
-    ["Pás", slovakCount(recommendationData.waistDays, "záznam", "záznamy", "záznamov")],
-    ["Kalórie", slovakCount(recommendationData.calorieDays, "záznam", "záznamy", "záznamov")],
-    ["Výkon", slovakCount(recommendationData.comparableExercises, "porovnateľný cvik", "porovnateľné cviky", "porovnateľných cvikov")]
-  ] as const;
-  const weekDates = new Set(recentDates(today, 7));
-  const weekEntries = snapshot.dailyEntries.filter((item) => weekDates.has(item.date));
-  const weekRows = recentDates(today, 7).reverse().map((item) => snapshot.dailyEntries.find((entry) => entry.date === item));
-  const weights = weekEntries.map((item) => item.weightKg);
-  const waists = weekEntries.map((item) => item.waistCm);
-  const weightTrendValues = weekRows.map((row) => row?.weightKg);
-  const waistTrendValues = weekRows.map((row) => row?.waistCm);
-  const adherence = average(weekEntries.map((item) => item.calories === undefined ? undefined : Math.abs(item.calories - targetForEntry(snapshot, item.date, item.dayTypeOverride).calories) / targetForEntry(snapshot, item.date, item.dayTypeOverride).calories * 100));
-  const performance = summarizePerformance(snapshot.topSets, today);
-  const weightClassification = classifyWeightTrend({
-    weeklyChangePct: weightChangePct(weightTrendValues),
-    targetGainMinPct: snapshot.profile?.targetGainMinPct ?? Number.NaN,
-    targetGainMaxPct: snapshot.profile?.targetGainMaxPct ?? Number.NaN
-  });
-  const waistClassification = classifyWaistTrend(valueChange(waistTrendValues));
-  const adherenceClassification = classifyCalorieAdherence(adherence);
-  const performanceClassification = classifyStrengthTrend(performance.overallPercent ?? Number.NaN);
-  const currentPeriod = currentTargetPeriod(snapshot.targets, today);
 
-  const save = async (event: FormEvent<HTMLFormElement>) => {
+  useEffect(() => {
+    setWeightText(entry?.weightKg !== undefined ? String(entry.weightKg) : "");
+    setKcalText(entry?.calories !== undefined ? String(entry.calories) : "");
+    setPText(entry?.proteinGrams !== undefined ? String(entry.proteinGrams) : "");
+    setCText(entry?.carbsGrams !== undefined ? String(entry.carbsGrams) : "");
+    setFText(entry?.fatGrams !== undefined ? String(entry.fatGrams) : "");
+    setErrors([]);
+  }, [date, entry?.updatedAtMs, entry?.weightKg, entry?.calories, entry?.proteinGrams, entry?.carbsGrams, entry?.fatGrams]);
+
+  const updateMacroAndAutoKcal = (
+    field: "p" | "c" | "f",
+    nextVal: string
+  ) => {
+    const nextP = field === "p" ? nextVal : pText;
+    const nextC = field === "c" ? nextVal : cText;
+    const nextF = field === "f" ? nextVal : fText;
+    if (field === "p") setPText(nextVal);
+    if (field === "c") setCText(nextVal);
+    if (field === "f") setFText(nextVal);
+
+    if (nextP.trim() || nextC.trim() || nextF.trim()) {
+      const p = Number(nextP.replace(",", ".")) || 0;
+      const c = Number(nextC.replace(",", ".")) || 0;
+      const f = Number(nextF.replace(",", ".")) || 0;
+      setKcalText(String(Math.round(p * 4 + c * 4 + f * 9)));
+    }
+  };
+
+  const previousDate = toLocalDate(subDays(fromLocalDate(date), 1));
+  const previousEntry = snapshot.dailyEntries.find(
+    (item) => item.date === previousDate
+  );
+
+  const copyYesterday = () => {
+    if (!previousEntry) {
+      showToast("Včerajší záznam zatiaľ neexistuje", "warning");
+      return;
+    }
+    const prevKcal = resolveDailyEntryCalories(previousEntry);
+    if (prevKcal !== undefined) setKcalText(String(prevKcal));
+    if (previousEntry.proteinGrams !== undefined) {
+      setPText(String(previousEntry.proteinGrams));
+    }
+    if (previousEntry.carbsGrams !== undefined) {
+      setCText(String(previousEntry.carbsGrams));
+    }
+    if (previousEntry.fatGrams !== undefined) {
+      setFText(String(previousEntry.fatGrams));
+    }
+    showToast("Skopírované včerajšie hodnoty");
+  };
+
+  const phasePerf = summarizePhasePerformance({
+    sets: snapshot.topSets,
+    dailyEntries: snapshot.dailyEntries,
+    phase: profile.phase,
+    phaseStartedAtDate: profile.phaseStartedAtDate,
+    endDate: today
+  });
+
+  const rejectedDecisionDates = snapshot.recommendations
+    .filter((rec) => rec.status === "rejected")
+    .map((rec) =>
+      rec.decidedAtMs !== undefined
+        ? toLocalDate(new Date(rec.decidedAtMs))
+        : rec.windowEnd
+    );
+
+  const latestAdaptiveTdee = [...snapshot.targets]
+    .filter((t) => t.effectiveDate <= today && t.adaptiveTdeeKcal !== undefined)
+    .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))
+    .at(-1)?.adaptiveTdeeKcal;
+
+  const coachEval = evaluatePhaseCoach({
+    profile,
+    entries: snapshot.dailyEntries,
+    targets: snapshot.targets,
+    rejectedDecisionDates,
+    repeatedStrengthDecline: phasePerf.repeatedDeclineExerciseIds.length > 0,
+    today,
+    previousAdaptiveTdeeKcal: latestAdaptiveTdee
+  });
+
+  const alreadyDecided = snapshot.recommendations.some(
+    (rec) =>
+      rec.id === coachEval.id &&
+      (rec.status === "accepted" || rec.status === "rejected")
+  );
+
+  const activeTargets = dailyTargetForDate(snapshot, date);
+  const currentWeightKg =
+    parseOptionalInput(weightText) ||
+    coachEval.avgWeight7Kg ||
+    profile.startingWeightKg;
+
+  const liveProtein = Number(pText.replace(",", ".")) || 0;
+  const liveCarbs = Number(cText.replace(",", ".")) || 0;
+  const liveFat = Number(fText.replace(",", ".")) || 0;
+  const liveCalories =
+    kcalText.trim() !== ""
+      ? Number(kcalText.replace(",", ".")) || 0
+      : Math.round(liveProtein * 4 + liveCarbs * 4 + liveFat * 9);
+
+  const presetSpec = PHASE_PRESETS[profile.preset];
+  const [minRate, maxRate] = resolveTargetRateRange(profile);
+  const phaseTitle =
+    profile.phase === "cut"
+      ? "Cut"
+      : profile.phase === "lean_bulk"
+        ? "Lean Bulk"
+        : "Maintenance";
+
+  const handleSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const value: DailyEntry = {
+    const weightKg = parseOptionalInput(weightText);
+    const explicitKcal = parseOptionalInput(kcalText);
+    const proteinGrams = parseOptionalInput(pText);
+    const carbsGrams = parseOptionalInput(cText);
+    const fatGrams = parseOptionalInput(fText);
+    const calories = resolveDailyEntryCalories({
+      calories: explicitKcal !== undefined ? Math.round(explicitKcal) : undefined,
+      proteinGrams,
+      carbsGrams,
+      fatGrams
+    });
+
+    const candidate: DailyEntry = {
       date,
-      dayTypeOverride: dayType === scheduledType ? undefined : dayType,
-      weightKg: numberOrUndefined(form.get("weightKg")),
-      waistCm: numberOrUndefined(form.get("waistCm")),
-      calories: numberOrUndefined(form.get("calories")),
-      sleepScore: numberOrUndefined(form.get("sleepScore")),
-      readinessScore: numberOrUndefined(form.get("readinessScore")),
-      trainingQualityScore: dayType === "training" ? numberOrUndefined(form.get("trainingQualityScore")) : undefined,
-      updatedAtMs: new Date().valueOf()
+      ...(weightKg !== undefined ? { weightKg } : {}),
+      ...(calories !== undefined ? { calories } : {}),
+      ...(proteinGrams !== undefined ? { proteinGrams } : {}),
+      ...(carbsGrams !== undefined ? { carbsGrams } : {}),
+      ...(fatGrams !== undefined ? { fatGrams } : {}),
+      updatedAtMs: Date.now()
     };
-    const nextErrors = validateDailyEntry(value);
+
+    const nextErrors = validateDailyEntry(candidate);
     setErrors(nextErrors);
-    setSaveMessage("");
-    if (nextErrors.length) return;
+    if (nextErrors.length > 0) return;
 
     setSaving(true);
     try {
-      await data.saveDailyEntry(uid, value);
-      setSaveMessage("Deň uložený.");
+      await data.saveDailyEntry(uid, candidate);
+      showToast("Dnešný záznam uložený ✓");
     } catch (error) {
-      const detail = error instanceof Error ? error.message : "Neznáma chyba.";
-      setSaveMessage(`Uloženie zlyhalo: ${detail}`);
+      const msg = error instanceof Error ? error.message : "Neznáma chyba.";
+      setErrors([`Uloženie zlyhalo: ${msg}`]);
     } finally {
       setSaving(false);
     }
@@ -141,75 +238,193 @@ export function TodayScreen({
   return (
     <div className="screen">
       <header className="screen-header">
-        <div><p className="eyebrow">{format(fromLocalDate(date), "EEEE, d. MMMM", { locale: sk })}</p><h1>Dnes</h1></div>
+        <div>
+          <h1>
+            {date === today ? "Dnes" : "Záznam"} ·{" "}
+            {format(fromLocalDate(date), "d. M.", { locale: sk })}
+          </h1>
+          <p className="screen-subtitle">
+            {phaseTitle} · {presetSpec?.shortLabel ?? profile.preset} (
+            {formatRangeSubtitle(minRate, maxRate)})
+          </p>
+        </div>
         <SyncBadge />
       </header>
-      {date !== today && <button className="text-button" onClick={() => { setDate(today); setDayTypeOverride(null); }}>← Späť na dnešok</button>}
-      {!snapshot.profile?.nutrition?.setupCompletedAtMs && (
-        <section className="panel setup-callout">
-          <div><small>Balík 4 · počiatočné nastavenie</small><h2>Spresni svoj energetický profil</h2><p>Doplň údaje pre odhad TDEE a vedecky nastavené makrá. Uloženie profilu samo nezmení tvoje kalorické ciele.</p></div>
-          <button className="secondary" onClick={onSettings}>Otvoriť profil</button>
-        </section>
-      )}
-      <section className="hero-card">
-        <div><span className="pill">{dayType === "training" ? "Tréningový deň" : "Voľný deň"}</span><h2>{target.calories} kcal</h2><p>{target.proteinGrams} P · {Math.round(target.carbsGrams)} C · {target.fatGrams} F</p></div>
-        <button className="day-toggle" onClick={() => setDayTypeOverride(dayType === "training" ? "rest" : "training")}>Prepnúť na {dayType === "training" ? "voľno" : "tréning"}</button>
-      </section>
-      <section className="panel recommendation-data-card" aria-label="Dáta pre odporúčanie">
-        <div className="section-title">
-          <div><small>Priebežné vyhodnotenie</small><h2>Dáta pre odporúčanie</h2></div>
-          <span className="pill">{slovakCount(recommendationData.entryDays, "deň", "dni", "dní")}</span>
-        </div>
-        <p className="evaluation-period">Od <strong>{formatDisplayDate(recommendationData.windowStart)}</strong> do <strong>{formatDisplayDate(recommendationData.windowEnd)}</strong></p>
-        <div className="data-summary-grid">
-          {recommendationDataRows.map(([label, value]) => (
-            <div key={label}>
-              <strong>{label}</strong>
-              <span>{value}</span>
-            </div>
-          ))}
-        </div>
-      </section>
-      <form className="panel entry-form" key={`${date}-${entry?.updatedAtMs ?? 0}`} onSubmit={save} noValidate>
-        <div className="section-title"><div><small>Záznam</small><h2>{formatDisplayDate(date)}</h2></div>{dayType === "training" && <button type="button" className="text-button" onClick={() => onTraining(date)}>Otvoriť tréning →</button>}</div>
-        <div className="form-grid">
-          <NumberStepper label="Hmotnosť (kg)" name="weightKg" step={0.1} min={30} max={300} precision={1} suffix="kg" defaultValue={entry?.weightKg ?? ""} />
-          <NumberStepper label="Pás (cm)" name="waistCm" step={0.1} min={40} max={250} precision={1} suffix="cm" defaultValue={entry?.waistCm ?? ""} />
-          <div className="field-with-action">
-            <NumberStepper label="Kalórie" name="calories" step={50} min={0} max={10000} suffix="kcal" defaultValue={entry?.calories ?? ""} inputRef={(node) => { caloriesInputRef.current = node; }} />
-            {previousCalories !== undefined && <button type="button" className="text-button" onClick={() => { if (caloriesInputRef.current) caloriesInputRef.current.value = String(previousCalories); }}>Kopírovať včerajšie kalórie</button>}
-          </div>
-          <NumberStepper label="Spánok 1–10" name="sleepScore" step={1} min={1} max={10} precision={0} defaultValue={entry?.sleepScore ?? ""} />
-          <NumberStepper label="Pripravenosť 1–10" name="readinessScore" step={1} min={1} max={10} precision={0} defaultValue={entry?.readinessScore ?? ""} />
-          {dayType === "training" && <NumberStepper label="Kvalita tréningu 1–10" name="trainingQualityScore" step={1} min={1} max={10} precision={0} defaultValue={entry?.trainingQualityScore ?? ""} />}
-        </div>
-        {errors.length > 0 && <div className="error" role="alert">{errors.map((item) => <div key={item}>{item}</div>)}</div>}
-        {saveMessage && <div aria-live="polite" role="status" className={saveMessage.startsWith("Uloženie zlyhalo") ? "error" : "save-success"}>{saveMessage}</div>}
-        <button className="primary" type="submit" disabled={saving}>{saving ? "Ukladám…" : "Uložiť deň"}</button>
-      </form>
-      <div className="stats-grid">
-        <StatCard label="7 dní · hmotnosť" value={fmt(average(weights), " kg")} detail={trend(weightTrendValues, "kg")} toneClassName={weightClassification.className} badge={weightClassification.badge} />
-        <StatCard label="7 dní · pás" value={fmt(average(waists), " cm")} detail={trend(waistTrendValues, "cm")} toneClassName={waistClassification.className} badge={waistClassification.badge} />
-        <StatCard label="Kalorická odchýlka" value={fmt(adherence, " %")} detail="nižšie je lepšie" toneClassName={adherenceClassification.className} badge={adherenceClassification.badge} />
-        <StatCard label="Výkon" value={fmt(performance.overallPercent, " %")} detail={`${performance.comparableExercises} porovnateľných cvikov`} toneClassName={performanceClassification.className} badge={performanceClassification.badge} />
-      </div>
-      <RecommendationCard
-        snapshot={snapshot}
+
+      <HeroTargetRingCard
+        profile={profile}
+        targets={activeTargets}
+        currentWeightKg={currentWeightKg}
+        liveCalories={liveCalories}
+        liveProtein={liveProtein}
+        liveCarbs={liveCarbs}
+        liveFat={liveFat}
+        adaptiveTdee={coachEval.adaptiveTdee}
+      />
+
+      <PhaseCoachCard
+        profile={profile}
+        evaluation={coachEval}
+        alreadyDecided={alreadyDecided}
         today={today}
-        currentTargets={{
-          training: currentPeriod?.training ?? calculateMacros(2900, 180, 50),
-          rest: currentPeriod?.rest ?? calculateMacros(2700, 180, 50)
-        }}
         data={data}
         uid={uid}
       />
-      <section className="panel">
-        <div className="section-title"><div><small>História</small><h2>Posledných 7 dní</h2></div></div>
-        <div className="history-list">{recentDates(today, 7).map((item) => {
-          const row = snapshot.dailyEntries.find((candidate) => candidate.date === item);
-          return <button key={item} className={date === item ? "active" : ""} onClick={() => { setDate(item); setDayTypeOverride(null); }}><span>{formatDisplayDate(item)}</span><span>{row?.weightKg ? `${row.weightKg} kg` : "bez záznamu"}</span></button>;
-        })}</div>
-      </section>
+
+      <form
+        className="card-glass evening-form-card"
+        onSubmit={(e) => void handleSave(e)}
+        noValidate
+      >
+        <div className="form-card-head">
+          <div>
+            <h2>Rýchly večerný zápis</h2>
+            <small>Súčet z Kalorických Tabuliek (5 polí)</small>
+          </div>
+          <button
+            type="button"
+            className="secondary"
+            style={{ padding: "8px 12px", fontSize: "0.76rem" }}
+            onClick={copyYesterday}
+          >
+            ↺ Včerajšok
+          </button>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <label htmlFor="today-date-picker" style={{ display: "flex", alignItems: "center", gap: 8, margin: 0 }}>
+            <span>Dátum:</span>
+            <input
+              id="today-date-picker"
+              aria-label="Dátum záznamu"
+              type="date"
+              value={date}
+              max={today}
+              onChange={(e) => {
+                if (isLocalDate(e.target.value) && e.target.value <= today) {
+                  setDate(e.target.value);
+                }
+              }}
+              style={{ width: "auto", padding: "6px 10px" }}
+            />
+          </label>
+          {date !== today && (
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => setDate(today)}
+            >
+              Späť na dnešok ({formatDisplayDate(today)})
+            </button>
+          )}
+        </div>
+
+        <div className="grid-2">
+          <div style={{ display: "grid", gap: 6 }}>
+            <label htmlFor="in-weight">Ranná váha</label>
+            <div className="unit-input-wrap">
+              <input
+                id="in-weight"
+                name="weightKg"
+                type="number"
+                step="0.1"
+                min="25"
+                max="400"
+                placeholder="84.5"
+                value={weightText}
+                onChange={(e) => setWeightText(e.target.value)}
+              />
+              <span className="unit-suffix" aria-hidden="true">kg</span>
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gap: 6 }}>
+            <label htmlFor="in-kcal">Kalórie spolu</label>
+            <div className="unit-input-wrap">
+              <input
+                id="in-kcal"
+                name="calories"
+                type="number"
+                step="10"
+                min="400"
+                max="10000"
+                placeholder={String(activeTargets.calories)}
+                value={kcalText}
+                onChange={(e) => setKcalText(e.target.value)}
+              />
+              <span className="unit-suffix" aria-hidden="true">kcal</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="grid-3">
+          <div style={{ display: "grid", gap: 6 }}>
+            <label htmlFor="in-p" className="label-p">Proteín</label>
+            <div className="unit-input-wrap">
+              <input
+                id="in-p"
+                name="proteinGrams"
+                type="number"
+                step="1"
+                min="0"
+                max="1000"
+                placeholder={String(activeTargets.proteinGrams)}
+                value={pText}
+                onChange={(e) => updateMacroAndAutoKcal("p", e.target.value)}
+              />
+              <span className="unit-suffix" aria-hidden="true">g</span>
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gap: 6 }}>
+            <label htmlFor="in-c" className="label-c">Sacharidy</label>
+            <div className="unit-input-wrap">
+              <input
+                id="in-c"
+                name="carbsGrams"
+                type="number"
+                step="1"
+                min="0"
+                max="1500"
+                placeholder={String(Math.round(activeTargets.carbsGrams))}
+                value={cText}
+                onChange={(e) => updateMacroAndAutoKcal("c", e.target.value)}
+              />
+              <span className="unit-suffix" aria-hidden="true">g</span>
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gap: 6 }}>
+            <label htmlFor="in-f" className="label-f">Tuky</label>
+            <div className="unit-input-wrap">
+              <input
+                id="in-f"
+                name="fatGrams"
+                type="number"
+                step="0.5"
+                min="0"
+                max="500"
+                placeholder={String(activeTargets.fatGrams)}
+                value={fText}
+                onChange={(e) => updateMacroAndAutoKcal("f", e.target.value)}
+              />
+              <span className="unit-suffix" aria-hidden="true">g</span>
+            </div>
+          </div>
+        </div>
+
+        {errors.length > 0 && (
+          <div className="error" role="alert">
+            {errors.map((item) => (
+              <div key={item}>{item}</div>
+            ))}
+          </div>
+        )}
+
+        <button className="primary" type="submit" disabled={saving}>
+          {saving ? "Ukladám…" : "Uložiť dnešný záznam"}
+        </button>
+      </form>
     </div>
   );
 }

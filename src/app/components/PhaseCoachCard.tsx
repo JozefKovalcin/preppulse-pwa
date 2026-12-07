@@ -1,0 +1,251 @@
+import { Zap } from "lucide-react";
+import { useState } from "react";
+import {
+  COACHING_ENGINE_VERSION,
+  type CoachEvaluation
+} from "../../domain/coachingEngine";
+import { fromLocalDate } from "../../domain/date";
+import type {
+  LocalDate,
+  TargetPeriod,
+  TrackerProfile,
+  WeeklyRecoveryState
+} from "../../domain/types";
+import type {
+  StoredRecommendation,
+  TrackerDataSource
+} from "../../data/trackerData";
+import { useToast } from "../ui/Toast";
+
+interface PhaseCoachCardProps {
+  profile: TrackerProfile;
+  evaluation: CoachEvaluation;
+  alreadyDecided: boolean;
+  today: LocalDate;
+  data: TrackerDataSource;
+  uid: string;
+}
+
+function formatSignedRate(rate: number | null): string {
+  if (rate === null || !Number.isFinite(rate)) return "— % / týž.";
+  const rounded = Math.round(rate * 100) / 100;
+  const sign = rounded < 0 ? "−" : rounded > 0 ? "+" : "";
+  const formatted = Math.abs(rounded).toLocaleString("sk-SK", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  return `${sign}${formatted} % / týž.`;
+}
+
+export function PhaseCoachCard({
+  profile,
+  evaluation,
+  alreadyDecided,
+  today,
+  data,
+  uid
+}: PhaseCoachCardProps) {
+  const { showToast } = useToast();
+  const [busy, setBusy] = useState(false);
+
+  const saveRecovery = async (state: WeeklyRecoveryState) => {
+    setBusy(true);
+    try {
+      await data.saveProfile(uid, {
+        ...profile,
+        weeklyRecovery: state,
+        weeklyRecoveryDate: today
+      });
+      showToast(
+        state === "good"
+          ? "Regenerácia potvrdená: V poriadku ✓"
+          : "Regenerácia uložená: Zhoršuje sa"
+      );
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Nepodarilo sa uložiť regeneráciu",
+        "error"
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const applyDecision = async (accept: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const nowMs = fromLocalDate(today).valueOf();
+      const record: StoredRecommendation = {
+        schemaVersion: 3,
+        engineVersion: COACHING_ENGINE_VERSION,
+        configVersion: profile.preset,
+        generatedAtMs: nowMs,
+        id: evaluation.id,
+        windowStart: evaluation.windowStart,
+        windowEnd: evaluation.windowEnd,
+        status: accept ? "accepted" : "rejected",
+        action: evaluation.action === "insufficient" ? "hold" : evaluation.action,
+        calorieDelta: evaluation.calorieDelta,
+        calorieDeltaTraining: evaluation.calorieDelta,
+        calorieDeltaRest: evaluation.calorieDelta,
+        confidence: "high",
+        reasonCodes: [evaluation.statusLabel],
+        missingData: [],
+        dataQuality: { level: "high", score: 100, messages: [] },
+        isProvisional: false,
+        metrics: {
+          weightEntries: evaluation.weightDaysRecent + evaluation.weightDaysPrevious,
+          calorieDays: evaluation.kcalDaysRecent + evaluation.kcalDaysPrevious,
+          waistEntries: 0,
+          observationSpanDays: 14,
+          averageCalories: evaluation.avgKcal14 ?? 0,
+          averageWeightKg: evaluation.avgWeight7Kg ?? profile.startingWeightKg,
+          calorieMeanAbsoluteErrorPct: 0,
+          weeklyWeightChangePct: evaluation.primaryRatePctPerWeek ?? 0,
+          weeklyWeightChangeKg: 0,
+          weeklyWaistChangeCm: 0,
+          performancePercent: null,
+          repeatedExerciseDecline: false,
+          averageSleep: null,
+          averageReadiness: null,
+          averageTrainingQuality: null
+        },
+        decidedAtMs: nowMs
+      };
+
+      let nextTarget: TargetPeriod | undefined;
+      if (accept && evaluation.suggestedTargets) {
+        const daily = evaluation.suggestedTargets;
+        nextTarget = {
+          id: `${today}-${daily.calories}`,
+          effectiveDate: today,
+          daily,
+          phase: profile.phase,
+          training: daily,
+          rest: daily,
+          reason: `${evaluation.statusLabel}: ${evaluation.title}`,
+          createdAtMs: nowMs,
+          engineVersion: COACHING_ENGINE_VERSION,
+          configVersion: profile.preset,
+          ...(evaluation.adaptiveTdee
+            ? { adaptiveTdeeKcal: evaluation.adaptiveTdee.kcal }
+            : {}),
+          averageCalories: daily.calories,
+          source: "recommendation"
+        };
+      }
+
+      await data.decideRecommendation(uid, record, nextTarget);
+      showToast(
+        accept && evaluation.suggestedTargets
+          ? `Denný cieľ upravený na ${evaluation.suggestedTargets.calories.toLocaleString("sk-SK")} kcal ✓`
+          : "Aktuálny cieľ ponechaný (odklad 7 dní)"
+      );
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Rozhodnutie sa nepodarilo uložiť",
+        "error"
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const canAct =
+    !alreadyDecided &&
+    (evaluation.action === "increase" || evaluation.action === "decrease") &&
+    evaluation.suggestedTargets !== undefined;
+
+  return (
+    <section
+      className="card-glass coach-card"
+      data-tone={evaluation.tone}
+      aria-label="Vedecký kalorický kouč"
+    >
+      <div className="coach-head">
+        <div className="coach-title-group">
+          <div className="coach-icon-box" aria-hidden="true">
+            <Zap size={17} />
+          </div>
+          <div>
+            <strong style={{ display: "block", fontSize: "0.82rem", color: "var(--text-strong)" }}>
+              {evaluation.statusLabel} · {evaluation.title}
+            </strong>
+            <span style={{ fontSize: "0.68rem", color: "var(--muted)" }}>
+              PrepPulse · Vedecký kouč
+            </span>
+          </div>
+        </div>
+        <span className="coach-rate-pill">
+          {formatSignedRate(evaluation.primaryRatePctPerWeek)}
+        </span>
+      </div>
+
+      <div className="pace-scale-wrap">
+        <div className="pace-scale-track">
+          <div className="pace-scale-zone" />
+          <div
+            className="pace-scale-marker"
+            style={{ left: `${evaluation.paceMarkerPercent}%` }}
+            aria-hidden="true"
+          />
+        </div>
+        <div className="pace-scale-labels">
+          <span>Pomaly</span>
+          <span className="opt">Optimálne pásmo</span>
+          <span>Agresívne</span>
+        </div>
+      </div>
+
+      <p className="coach-reason">{evaluation.reason}</p>
+
+      {canAct && evaluation.suggestedTargets && (
+        <div className="coach-action-row">
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => void applyDecision(true)}
+          >
+            Upraviť cieľ na {evaluation.suggestedTargets.calories.toLocaleString("sk-SK")} kcal
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => void applyDecision(false)}
+          >
+            Ponechať aktuálny
+          </button>
+        </div>
+      )}
+
+      <div className="coach-recovery-bar">
+        <span style={{ fontSize: "0.76rem", fontWeight: 600, color: "var(--muted)" }}>
+          Týždenná regenerácia
+        </span>
+        <div className="segmented-group" role="group" aria-label="Týždenná regenerácia">
+          <button
+            type="button"
+            disabled={busy}
+            aria-pressed={evaluation.recoveryActive === "good"}
+            className={evaluation.recoveryActive === "good" ? "active-good" : ""}
+            onClick={() => void saveRecovery("good")}
+          >
+            V poriadku ✓
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            aria-pressed={evaluation.recoveryActive === "worse"}
+            className={evaluation.recoveryActive === "worse" ? "active-warn" : ""}
+            onClick={() => void saveRecovery("worse")}
+          >
+            Zhoršuje sa
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
