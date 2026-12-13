@@ -34,6 +34,14 @@ export default defineConfig({
       }
     })
   ],
+  optimizeDeps: {
+    entries: ["index.html"]
+  },
+  server: {
+    watch: {
+      ignored: ["**/node_modules.broken-*/**", "**/.pnpm-store/**", "**/.worktrees/**"]
+    }
+  },
   test: {
     environment: "jsdom",
     setupFiles: "./vitest.setup.ts",
