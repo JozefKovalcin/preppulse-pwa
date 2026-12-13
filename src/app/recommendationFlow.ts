@@ -2,7 +2,7 @@ import { differenceInCalendarDays, subDays } from "date-fns";
 import { buildEvaluationMetrics } from "../domain/analytics";
 import { fromLocalDate, toLocalDate } from "../domain/date";
 import { estimateAdaptiveTdee } from "../domain/adaptiveTdee";
-import { resolveDayType } from "../domain/macros";
+import { resolveDayType, sortTargetPeriodsAsc } from "../domain/macros";
 import { summarizePerformance } from "../domain/performance";
 import { evaluateRecommendation } from "../domain/recommendations";
 import {
@@ -92,10 +92,9 @@ export function evaluateCurrentRecommendation(
   );
   const id = currentRecommendationId(today);
   const stored = snapshot.recommendations.find((item) => item.id === id);
-  const latestTarget = [...snapshot.targets]
-    .filter((target) => target.effectiveDate <= today)
-    .sort((left, right) => left.effectiveDate.localeCompare(right.effectiveDate))
-    .at(-1);
+  const latestTarget = sortTargetPeriodsAsc(
+    snapshot.targets.filter((target) => target.effectiveDate <= today)
+  ).at(-1);
   const preferences = nutritionPreferencesFor(profile);
   const recentEventDates = [
     preferences.creatineChangeDate,

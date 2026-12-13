@@ -1,3 +1,4 @@
+import { serverTimestamp, Timestamp } from "firebase/firestore";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEFAULT_EXERCISES, DEFAULT_TRAINING_DAYS } from "../src/domain/defaults";
 import { createDemoTrackerData } from "../src/data/demoData";
@@ -5,7 +6,8 @@ import {
   migrateLegacyProfile,
   migrateLegacyTarget,
   migrateTrainingDaysToTemplates,
-  normalizeTopSetRecord
+  normalizeTopSetRecord,
+  stripUndefinedDeep
 } from "../src/data/v3Migration";
 
 describe("v2 to v3 migration helpers", () => {
@@ -126,6 +128,39 @@ describe("v2 to v3 migration helpers", () => {
     );
     expect(fourSets?.sets).toHaveLength(4);
     expect(fourSets?.templateId).toBe("push-a");
+  });
+
+  it("preserves Firestore FieldValue and Timestamp class instances untouched while stripping undefined and NaN from plain objects and arrays", () => {
+    const sentinel = serverTimestamp();
+    const ts = Timestamp.fromMillis(1700000000000);
+    expect(Object.getPrototypeOf(sentinel)).not.toBe(Object.prototype);
+    expect(Object.getPrototypeOf(ts)).not.toBe(Object.prototype);
+
+    const cleaned = stripUndefinedDeep({
+      date: "2026-11-24",
+      optionalText: undefined,
+      badNumber: Number.NaN,
+      updatedAt: sentinel,
+      createdAt: ts,
+      nested: {
+        keep: 42,
+        dropUndefined: undefined,
+        dropNaN: Number.NaN,
+        innerSentinel: sentinel
+      },
+      items: [
+        { a: 1, b: undefined, c: Number.NaN, at: sentinel }
+      ]
+    });
+
+    expect(cleaned.updatedAt).toBe(sentinel);
+    expect(cleaned.createdAt).toBe(ts);
+    expect(cleaned.nested.innerSentinel).toBe(sentinel);
+    expect(cleaned.items[0]?.at).toBe(sentinel);
+    expect(cleaned).not.toHaveProperty("optionalText");
+    expect(cleaned).not.toHaveProperty("badNumber");
+    expect(cleaned.nested).toEqual({ keep: 42, innerSentinel: sentinel });
+    expect(cleaned.items[0]).toEqual({ a: 1, at: sentinel });
   });
 });
 

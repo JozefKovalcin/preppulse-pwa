@@ -68,6 +68,11 @@ describe("ProgressScreen v3", () => {
     expect(screen.getByText(/14d regresia/i)).toBeInTheDocument();
     expect(screen.getByText(/7v7 priemer/i)).toBeInTheDocument();
     expect(screen.getByText(/Relat\. sila/i)).toBeInTheDocument();
+    // Semantic paired text label for relative strength in Cut (+0.94% >= -1.0% -> Sila udržaná)
+    expect(screen.getAllByText(/Sila udržaná/i).length).toBeGreaterThan(0);
+    // Calorie chart formats clean integers without .0
+    expect(screen.getByText(/2100 → 2100 kcal/i)).toBeInTheDocument();
+    expect(screen.queryByText(/2100\.0/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Vedecké pásma tempa/i)).toBeInTheDocument();
 
     // Switch range to 30 dní and select a chart point
@@ -83,20 +88,27 @@ describe("ProgressScreen v3", () => {
 describe("ProfileScreen v3", () => {
   beforeEach(() => localStorage.clear());
 
-  it("switches phase & scientific preset, manages history Denník deletion, and imports a PrepPilot HTML file", async () => {
+  it("switches phase & clears customTargetMinPct/MaxPct, uses two-step confirmation for Denník & template deletes, supports measured RMR & >60 entries expansion, and imports PrepPilot HTML", async () => {
     const user = userEvent.setup();
     const data = createDemoTrackerData(localStorage);
     await data.seedIfNeeded("demo");
+    // Seed profile with imported custom negative cut bounds
+    let snapshot!: TrackerSnapshot;
+    data.subscribeTracker("demo", (s) => {
+      snapshot = s;
+    });
+    await data.saveProfile("demo", {
+      ...snapshot.profile!,
+      phase: "cut",
+      preset: "cut_lean",
+      customTargetMinPct: -0.85,
+      customTargetMaxPct: -0.5
+    });
     await data.saveDailyEntry("demo", {
       date: "2026-11-20",
       weightKg: 85.2,
       calories: 2100,
       updatedAtMs: 1
-    });
-
-    let snapshot!: TrackerSnapshot;
-    data.subscribeTracker("demo", (s) => {
-      snapshot = s;
     });
 
     const view = render(
@@ -115,11 +127,18 @@ describe("ProfileScreen v3", () => {
       </ToastProvider>
     );
 
-    // Switch phase to Lean Bulk
+    // Switch phase to Lean Bulk -> clears customTargetMinPct & customTargetMaxPct
     await user.click(screen.getByRole("button", { name: /^Lean Bulk$/i }));
+    // Optional measured RMR field works in TDEE calculator
+    const rmrInput = screen.getByLabelText(/Merané RMR \(kcal\)/i);
+    await user.clear(rmrInput);
+    await user.type(rmrInput, "1900");
     await user.click(screen.getByRole("button", { name: /Uložiť fázu a profil/i }));
     expect(snapshot.profile?.phase).toBe("lean_bulk");
     expect(snapshot.profile?.phaseStartedAtDate).toBe("2026-11-24");
+    expect(snapshot.profile?.customTargetMinPct).toBeUndefined();
+    expect(snapshot.profile?.customTargetMaxPct).toBeUndefined();
+    expect(snapshot.profile?.measuredRmrKcal).toBe(1900);
 
     view.rerender(
       <ToastProvider>
@@ -137,9 +156,36 @@ describe("ProfileScreen v3", () => {
       </ToastProvider>
     );
 
-    // Delete entry from Denník
+    // Two-step delete entry from Denník: first click opens inline confirmation without deleting
     await user.click(screen.getByRole("button", { name: /Zmazať záznam 20\. 11\. 2026/i }));
+    expect(snapshot.dailyEntries).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: /Potvrdiť zmazanie/i }));
     expect(snapshot.dailyEntries).toHaveLength(0);
+
+    // Two-step delete workout template
+    const initialTemplateCount = snapshot.workoutTemplates.length;
+    const firstTplName = snapshot.workoutTemplates[0]!.name;
+    view.rerender(
+      <ToastProvider>
+        <ProfileScreen
+          snapshot={snapshot}
+          data={data}
+          uid="demo"
+          mode="demo"
+          today="2026-11-24"
+          theme="dark"
+          onThemeChange={() => {}}
+          onEditDay={() => {}}
+          onSignOut={() => {}}
+        />
+      </ToastProvider>
+    );
+    await user.click(
+      screen.getByRole("button", { name: new RegExp(`Zmazať šablónu ${firstTplName}`, "i") })
+    );
+    expect(snapshot.workoutTemplates).toHaveLength(initialTemplateCount);
+    await user.click(screen.getByRole("button", { name: /Potvrdiť zmazanie/i }));
+    expect(snapshot.workoutTemplates).toHaveLength(initialTemplateCount - 1);
 
     // Import PrepPilot HTML file with confirmation step
     const prepHtml = `<!doctype html><html><body><div id="preppilot-portable"></div><script>(function(){})(document.getElementById("preppilot-portable"),{"profile":{"sex":"male","age":"24","height":"173","phase":"lean","floor":"1450"},"entries":[{"date":"2026-11-23","weight":84.6,"kcal":2025,"p":176,"c":233,"f":50.6},{"date":"2026-11-24","weight":84.5,"kcal":2090,"p":210,"c":249,"f":25.2}]});</script></body></html>`;
@@ -157,5 +203,32 @@ describe("ProfileScreen v3", () => {
     ).toBeGreaterThan(0);
     expect(snapshot.dailyEntries).toHaveLength(2);
     expect(snapshot.profile?.calorieFloorKcal).toBe(1450);
+
+    // Seed 65 entries and verify "Zobraziť všetky záznamy" button expands beyond 60 rows
+    const manyEntries: DailyEntry[] = Array.from({ length: 65 }, (_, idx) => {
+      const iso = new Date(new Date("2026-09-01T12:00:00Z").getTime() + idx * 86_400_000)
+        .toISOString()
+        .slice(0, 10) as LocalDate;
+      return { date: iso, weightKg: 85, calories: 2100, updatedAtMs: idx + 10 };
+    });
+    await data.mergeDailyEntries("demo", manyEntries);
+    view.rerender(
+      <ToastProvider>
+        <ProfileScreen
+          snapshot={snapshot}
+          data={data}
+          uid="demo"
+          mode="demo"
+          today="2026-11-24"
+          theme="dark"
+          onThemeChange={() => {}}
+          onEditDay={() => {}}
+          onSignOut={() => {}}
+        />
+      </ToastProvider>
+    );
+    const showAllBtn = screen.getByRole("button", { name: /Zobraziť všetky záznamy/i });
+    await user.click(showAllBtn);
+    expect(screen.queryByRole("button", { name: /Zobraziť všetky záznamy/i })).not.toBeInTheDocument();
   });
 });

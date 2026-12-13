@@ -138,4 +138,15 @@ test("mobile 390px viewport keeps touch targets >= 44px and prevents horizontal 
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth)
   ).toBeLessThanOrEqual(390);
+
+  const presetBtn = page.getByRole("button", { name: "Zmeniť dĺžku prestávky" });
+  await expect(presetBtn).toBeVisible();
+  const presetBox = await presetBtn.boundingBox();
+  expect(presetBox?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+  // Also verify 360px narrow mobile viewport has zero horizontal overflow on Tréning
+  await page.setViewportSize({ width: 360, height: 800 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth)
+  ).toBeLessThanOrEqual(360);
 });

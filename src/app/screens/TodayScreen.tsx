@@ -22,7 +22,7 @@ import type {
 } from "../../data/trackerData";
 import { HeroTargetRingCard } from "../components/HeroTargetRingCard";
 import { PhaseCoachCard } from "../components/PhaseCoachCard";
-import { dailyTargetForDate } from "../helpers";
+import { dailyTargetForDate, sortTargetPeriodsAsc } from "../helpers";
 import { SyncBadge } from "../ui/SyncBadge";
 import { useToast } from "../ui/toastContext";
 
@@ -115,6 +115,7 @@ function TodayScreenBody({
   const [fText, setFText] = useState(() =>
     entry?.fatGrams !== undefined ? String(entry.fatGrams) : ""
   );
+  const [kcalAutoCalculated, setKcalAutoCalculated] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
@@ -129,11 +130,19 @@ function TodayScreenBody({
     if (field === "c") setCText(nextVal);
     if (field === "f") setFText(nextVal);
 
-    if (nextP.trim() || nextC.trim() || nextF.trim()) {
-      const p = Number(nextP.replace(",", ".")) || 0;
-      const c = Number(nextC.replace(",", ".")) || 0;
-      const f = Number(nextF.replace(",", ".")) || 0;
+    const parsedP = parseOptionalInput(nextP);
+    const parsedC = parseOptionalInput(nextC);
+    const parsedF = parseOptionalInput(nextF);
+
+    if (parsedP !== undefined || parsedC !== undefined || parsedF !== undefined) {
+      const p = Number.isFinite(parsedP) ? parsedP! : 0;
+      const c = Number.isFinite(parsedC) ? parsedC! : 0;
+      const f = Number.isFinite(parsedF) ? parsedF! : 0;
       setKcalText(String(Math.round(p * 4 + c * 4 + f * 9)));
+      setKcalAutoCalculated(true);
+    } else if (kcalAutoCalculated) {
+      setKcalText("");
+      setKcalAutoCalculated(false);
     }
   };
 
@@ -148,7 +157,10 @@ function TodayScreenBody({
       return;
     }
     const prevKcal = resolveDailyEntryCalories(previousEntry);
-    if (prevKcal !== undefined) setKcalText(String(prevKcal));
+    if (prevKcal !== undefined) {
+      setKcalText(String(prevKcal));
+      setKcalAutoCalculated(false);
+    }
     if (previousEntry.proteinGrams !== undefined) {
       setPText(String(previousEntry.proteinGrams));
     }
@@ -177,10 +189,11 @@ function TodayScreenBody({
         : rec.windowEnd
     );
 
-  const latestAdaptiveTdee = [...snapshot.targets]
-    .filter((t) => t.effectiveDate <= today && t.adaptiveTdeeKcal !== undefined)
-    .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))
-    .at(-1)?.adaptiveTdeeKcal;
+  const latestAdaptiveTdee = sortTargetPeriodsAsc(
+    snapshot.targets.filter(
+      (t) => t.effectiveDate <= today && t.adaptiveTdeeKcal !== undefined
+    )
+  ).at(-1)?.adaptiveTdeeKcal;
 
   const coachEval = evaluatePhaseCoach({
     profile,
@@ -376,7 +389,10 @@ function TodayScreenBody({
                 max="10000"
                 placeholder={String(activeTargets.calories)}
                 value={kcalText}
-                onChange={(e) => setKcalText(e.target.value)}
+                onChange={(e) => {
+                  setKcalText(e.target.value);
+                  setKcalAutoCalculated(false);
+                }}
               />
               <span className="unit-suffix" aria-hidden="true">kcal</span>
             </div>

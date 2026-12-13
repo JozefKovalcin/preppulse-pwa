@@ -1,6 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
+import { StrictMode } from "react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDemoTrackerData } from "../src/data/demoData";
 import type { TrackerSnapshot } from "../src/data/trackerData";
 import { ExerciseSetTable } from "../src/app/components/ExerciseSetTable";
@@ -13,6 +14,7 @@ import { calculateE1Rm } from "../src/domain/performance";
 
 describe("TrainingScreen v3 (RP Hypertrophy Style)", () => {
   beforeEach(() => localStorage.clear());
+  afterEach(() => vi.useRealTimers());
 
   it("auto-selects the next template in rotation (Na rade) and switches templates in 1 tap without rest-day gates", async () => {
     void ExerciseSetTable;
@@ -226,4 +228,185 @@ describe("TrainingScreen v3 (RP Hypertrophy Style)", () => {
 
     expect(snapshot.workoutTemplates[0]?.exercises[0]?.exerciseId).toBe("machine-chest-press");
   });
+
+  it("cycles rest timer preset via single click (2:00 -> 3:00 -> 1:30), auto-starts on set completion, and fires toast once", () => {
+    vi.useFakeTimers();
+    const data = createDemoTrackerData(localStorage);
+    let snapshot!: TrackerSnapshot;
+    const unsub = data.subscribeTracker("demo", (s) => {
+      snapshot = s;
+    });
+
+    const view = render(
+      <StrictMode>
+        <ToastProvider>
+          <TrainingScreen
+            snapshot={snapshot}
+            data={data}
+            uid="demo"
+            today="2026-11-24"
+            selectedDate="2026-11-24"
+            onDateChange={() => {}}
+            onSwitchDayToTraining={() => {}}
+          />
+        </ToastProvider>
+      </StrictMode>
+    );
+
+    const startBtn = screen.getByRole("button", { name: "Spustiť časovač prestávky" });
+    expect(startBtn).toHaveTextContent("2:00");
+
+    const presetBtn = screen.getByRole("button", { name: "Zmeniť dĺžku prestávky" });
+    fireEvent.click(presetBtn);
+    expect(screen.getByRole("button", { name: "Spustiť časovač prestávky" })).toHaveTextContent("3:00");
+
+    fireEvent.click(screen.getByRole("button", { name: "Zmeniť dĺžku prestávky" }));
+    expect(screen.getByRole("button", { name: "Spustiť časovač prestávky" })).toHaveTextContent("1:30");
+
+    // Fill Set 1 weight and complete Set 1 -> must auto-start at 1:30 despite preset cycling
+    fireEvent.change(screen.getByLabelText("Séria 1 váha (kg)"), {
+      target: { value: "80" }
+    });
+    awaitActClick(screen.getByRole("button", { name: "Dokončiť sériu 1" }));
+
+    return Promise.resolve().then(async () => {
+      await act(async () => {
+        await Promise.resolve();
+      });
+      const stopBtn = screen.getByRole("button", { name: "Zastaviť časovač prestávky" });
+      expect(stopBtn).toHaveTextContent("1:30");
+
+      await act(async () => {
+        vi.advanceTimersByTime(90_000);
+      });
+
+      const toasts = screen.getAllByText(/Prestávka skončila · Ďalšia séria!/i);
+      expect(toasts).toHaveLength(1);
+      expect(
+        screen.getByRole("button", { name: "Spustiť časovač prestávky" })
+      ).toHaveTextContent("1:30");
+
+      unsub();
+      view.unmount();
+    });
+  });
+
+  it("persists reduced sets immediately when removing an unchecked 4th set and syncs async cloud TopSet when clean", async () => {
+    const user = userEvent.setup();
+    const data = createDemoTrackerData(localStorage);
+    await data.seedIfNeeded("demo");
+
+    let snapshot!: TrackerSnapshot;
+    data.subscribeTracker("demo", (s) => {
+      snapshot = s;
+    });
+
+    // 1. Mount ExerciseSetTable before async cloud TopSet arrives
+    const bench = snapshot.exercises.find((e) => e.id === "flat-bench-press")!;
+    const asyncView = render(
+      <ToastProvider>
+        <ExerciseSetTable
+          exercise={bench}
+          targetSets={3}
+          selectedDate="2026-11-24"
+          templateId="push-a"
+          phase="cut"
+          phaseStartedAtDate="2026-10-01"
+          topSets={[]}
+          dailyEntries={[]}
+          data={data}
+          uid="demo"
+          onOpenSwap={() => {}}
+          onSetCompleted={() => {}}
+        />
+      </ToastProvider>
+    );
+    expect(screen.getByLabelText("Séria 1 váha (kg)")).toHaveValue(null);
+
+    // Cloud snapshot arrives with saved TopSet while user has not edited locally
+    const cloudTopSet = {
+      id: "2026-11-24__flat-bench-press",
+      date: "2026-11-24" as const,
+      exerciseId: "flat-bench-press",
+      templateId: "push-a",
+      weightKg: 102.5,
+      reps: 8,
+      rir: 2,
+      estimated1RmKg: calculateE1Rm(102.5, 8),
+      sets: [
+        { weightKg: 102.5, reps: 8, rir: 2, estimated1RmKg: calculateE1Rm(102.5, 8), completed: true },
+        { weightKg: 102.5, reps: 8, rir: 2, estimated1RmKg: calculateE1Rm(102.5, 8), completed: false },
+        { weightKg: 102.5, reps: 8, rir: 2, estimated1RmKg: calculateE1Rm(102.5, 8), completed: false }
+      ],
+      updatedAtMs: 10
+    };
+    await data.saveTopSet("demo", cloudTopSet);
+
+    asyncView.rerender(
+      <ToastProvider>
+        <ExerciseSetTable
+          exercise={bench}
+          targetSets={3}
+          selectedDate="2026-11-24"
+          templateId="push-a"
+          phase="cut"
+          phaseStartedAtDate="2026-10-01"
+          topSets={snapshot.topSets}
+          dailyEntries={[]}
+          data={data}
+          uid="demo"
+          onOpenSwap={() => {}}
+          onSetCompleted={() => {}}
+        />
+      </ToastProvider>
+    );
+
+    expect(screen.getByLabelText("Séria 1 váha (kg)")).toHaveValue(102.5);
+    expect(screen.getByRole("button", { name: "Dokončiť sériu 1" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+
+    // 2. Add a 4th unchecked set after set 1 is completed, persist, then remove it
+    await user.click(screen.getByRole("button", { name: /\+ Pridať sériu/i }));
+    expect(screen.getByLabelText("Séria 4 váha (kg)")).toHaveValue(102.5);
+    fireEvent.blur(screen.getByLabelText("Séria 1 váha (kg)"));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(
+      snapshot.topSets.find((s) => s.id === "2026-11-24__flat-bench-press")?.sets
+    ).toHaveLength(4);
+
+    asyncView.rerender(
+      <ToastProvider>
+        <ExerciseSetTable
+          exercise={bench}
+          targetSets={3}
+          selectedDate="2026-11-24"
+          templateId="push-a"
+          phase="cut"
+          phaseStartedAtDate="2026-10-01"
+          topSets={snapshot.topSets}
+          dailyEntries={[]}
+          data={data}
+          uid="demo"
+          onOpenSwap={() => {}}
+          onSetCompleted={() => {}}
+        />
+      </ToastProvider>
+    );
+
+    await user.click(screen.getByRole("button", { name: /− Odobrať sériu/i }));
+    expect(
+      snapshot.topSets.find((s) => s.id === "2026-11-24__flat-bench-press")?.sets
+    ).toHaveLength(3);
+  });
 });
+
+function awaitActClick(element: HTMLElement) {
+  act(() => {
+    fireEvent.click(element);
+  });
+}

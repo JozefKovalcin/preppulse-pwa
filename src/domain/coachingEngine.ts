@@ -463,9 +463,11 @@ export function evaluatePhaseCoach(input: CoachEvaluationInput): CoachEvaluation
       100 +
       (primary <= lowerThreshold - notablyOutside ? 50 : 0) +
       (poorRecovery ? 50 : 0);
-    const baseCalories = Math.max(
-      activeDailyTargets.calories,
-      Math.round(avgKcal7 ?? activeDailyTargets.calories)
+    const baseCalories = roundTo10(
+      Math.max(
+        activeDailyTargets.calories,
+        Math.round(avgKcal7 ?? activeDailyTargets.calories)
+      )
     );
     const nextTargets = recalculateTargetMacros(
       activeDailyTargets,
@@ -473,16 +475,26 @@ export function evaluatePhaseCoach(input: CoachEvaluationInput): CoachEvaluation
       currentWeight,
       profile.calorieFloorKcal
     );
+    if (nextTargets.calories <= activeDailyTargets.calories) {
+      return build(
+        "STOP HRANICA",
+        holdTitle,
+        "Aktuálny kalorický cieľ je už na úrovni bezpečného minima makier.",
+        "amber",
+        "hold"
+      );
+    }
+    const effectiveStep = Math.max(step, nextTargets.calories - baseCalories);
     const context = poorRecovery
       ? "Tempo chudnutia prekročilo pásmo a regenerácia alebo sila klesá."
       : "14-dňové aj krátkodobé tempo chudnutia prekročilo bezpečný prah ochrany svalov.";
     return build(
       "RÝCHLE CHUDNUTIE",
-      `Zvýš cieľ o +${step} kcal`,
+      `Zvýš cieľ o +${effectiveStep} kcal`,
       `${context} Odporúčaný denný cieľ je ${fmtSk(nextTargets.calories)} kcal/deň.`,
       "amber",
       "increase",
-      step,
+      effectiveStep,
       nextTargets
     );
   }
@@ -602,13 +614,23 @@ export function evaluatePhaseCoach(input: CoachEvaluationInput): CoachEvaluation
         currentWeight,
         profile.calorieFloorKcal
       );
+      const actualDelta = nextTargets.calories - activeDailyTargets.calories;
+      if (actualDelta >= 0) {
+        return build(
+          "STOP HRANICA",
+          holdTitle,
+          `Ďalšie zníženie kalórií by narušilo osobnú stop hranicu (${fmtSk(profile.calorieFloorKcal)} kcal) alebo bezpečné minimá makier (P, 0,5 g/kg T, 50 g S).`,
+          "blue",
+          "hold"
+        );
+      }
       return build(
         "POMALÉ CHUDNUTIE",
-        `Zníž cieľ o −${step} kcal`,
+        `Zníž cieľ o −${Math.abs(actualDelta)} kcal`,
         `14-dňové aj krátkodobé tempo je pomalšie než cieľové pásmo a regenerácia je v poriadku. Nový cieľ: ${fmtSk(nextTargets.calories)} kcal/deň.`,
         "amber",
         "decrease",
-        -step,
+        actualDelta,
         nextTargets
       );
     }
@@ -637,19 +659,39 @@ export function evaluatePhaseCoach(input: CoachEvaluationInput): CoachEvaluation
       const holdGuard = checkNonEmergencyAdjustmentHolds();
       if (holdGuard) return holdGuard;
       const step = primary >= upperThreshold + notablyOutside ? 150 : 100;
+      const candidateCalories = roundTo10(activeDailyTargets.calories - step);
+      if (candidateCalories < profile.calorieFloorKcal) {
+        return build(
+          "STOP HRANICA",
+          holdTitle,
+          `Návrh (${fmtSk(candidateCalories)} kcal) by klesol pod tvoju osobnú stop hranicu ${fmtSk(profile.calorieFloorKcal)} kcal/deň.`,
+          "blue",
+          "hold"
+        );
+      }
       const nextTargets = recalculateTargetMacros(
         activeDailyTargets,
-        activeDailyTargets.calories - step,
+        candidateCalories,
         currentWeight,
         profile.calorieFloorKcal
       );
+      const actualDelta = nextTargets.calories - activeDailyTargets.calories;
+      if (actualDelta >= 0) {
+        return build(
+          "STOP HRANICA",
+          holdTitle,
+          `Ďalšie zníženie kalórií by narušilo osobnú stop hranicu (${fmtSk(profile.calorieFloorKcal)} kcal) alebo bezpečné minimá makier (P, 0,5 g/kg T, 50 g S).`,
+          "blue",
+          "hold"
+        );
+      }
       return build(
         "RÝCHLE PRIBERANIE",
-        `Zníž cieľ o −${step} kcal`,
+        `Zníž cieľ o −${Math.abs(actualDelta)} kcal`,
         `Tempo rastu (${fmtSk(primary / 100, 2)} %/týž.) prekračuje vedecké pásmo čistého objemu. Zníženie na ${fmtSk(nextTargets.calories)} kcal obmedzí ukladanie tuku.`,
         "amber",
         "decrease",
-        -step,
+        actualDelta,
         nextTargets
       );
     }
@@ -665,13 +707,23 @@ export function evaluatePhaseCoach(input: CoachEvaluationInput): CoachEvaluation
         currentWeight,
         profile.calorieFloorKcal
       );
+      const actualDelta = nextTargets.calories - activeDailyTargets.calories;
+      if (actualDelta <= 0) {
+        return build(
+          "STOP HRANICA",
+          holdTitle,
+          "Aktuálny cieľ je už navýšený na bezpečné minimum makier.",
+          "blue",
+          "hold"
+        );
+      }
       return build(
         "POMALÝ RAST",
-        `Zvýš cieľ o +${step} kcal`,
+        `Zvýš cieľ o +${actualDelta} kcal`,
         `Hmotnosť rastie pod cieľovým pásmom čistého objemu. Navýšenie na ${fmtSk(nextTargets.calories)} kcal podporí progres v tréningu.`,
         "amber",
         "increase",
-        step,
+        actualDelta,
         nextTargets
       );
     }
@@ -680,19 +732,39 @@ export function evaluatePhaseCoach(input: CoachEvaluationInput): CoachEvaluation
     if (primary > upperThreshold && short > upperThreshold) {
       const holdGuard = checkNonEmergencyAdjustmentHolds();
       if (holdGuard) return holdGuard;
+      const candidateCalories = roundTo10(activeDailyTargets.calories - 100);
+      if (candidateCalories < profile.calorieFloorKcal) {
+        return build(
+          "STOP HRANICA",
+          holdTitle,
+          `Návrh (${fmtSk(candidateCalories)} kcal) by klesol pod tvoju osobnú stop hranicu ${fmtSk(profile.calorieFloorKcal)} kcal/deň.`,
+          "blue",
+          "hold"
+        );
+      }
       const nextTargets = recalculateTargetMacros(
         activeDailyTargets,
-        activeDailyTargets.calories - 100,
+        candidateCalories,
         currentWeight,
         profile.calorieFloorKcal
       );
+      const actualDelta = nextTargets.calories - activeDailyTargets.calories;
+      if (actualDelta >= 0) {
+        return build(
+          "STOP HRANICA",
+          holdTitle,
+          `Ďalšie zníženie kalórií by narušilo osobnú stop hranicu (${fmtSk(profile.calorieFloorKcal)} kcal) alebo bezpečné minimá makier (P, 0,5 g/kg T, 50 g S).`,
+          "blue",
+          "hold"
+        );
+      }
       return build(
         "MIERNY NÁRAST",
-        "Zníž cieľ o −100 kcal",
+        `Zníž cieľ o −${Math.abs(actualDelta)} kcal`,
         `Hmotnosť stúpa nad udržiavacie pásmo. Úprava na ${fmtSk(nextTargets.calories)} kcal vráti váhu do rovnováhy.`,
         "amber",
         "decrease",
-        -100,
+        actualDelta,
         nextTargets
       );
     }
@@ -705,13 +777,23 @@ export function evaluatePhaseCoach(input: CoachEvaluationInput): CoachEvaluation
         currentWeight,
         profile.calorieFloorKcal
       );
+      const actualDelta = nextTargets.calories - activeDailyTargets.calories;
+      if (actualDelta <= 0) {
+        return build(
+          "STOP HRANICA",
+          holdTitle,
+          "Aktuálny cieľ je už navýšený na bezpečné minimum makier.",
+          "blue",
+          "hold"
+        );
+      }
       return build(
         "MIERNY POKLES",
-        "Zvýš cieľ o +100 kcal",
+        `Zvýš cieľ o +${actualDelta} kcal`,
         `Hmotnosť klesá pod udržiavacie pásmo. Úprava na ${fmtSk(nextTargets.calories)} kcal stabilizuje hmotnosť.`,
         "amber",
         "increase",
-        100,
+        actualDelta,
         nextTargets
       );
     }

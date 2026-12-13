@@ -12,6 +12,7 @@ interface LineChartProps {
   secondaryPoints?: ProgressPoint[];
   secondaryLabel?: string;
   deltaClassName?: string;
+  decimals?: number;
 }
 
 export function LineChart({
@@ -22,7 +23,8 @@ export function LineChart({
   unit,
   secondaryPoints = [],
   secondaryLabel,
-  deltaClassName = "trend-neutral"
+  deltaClassName = "trend-neutral",
+  decimals = 1
 }: LineChartProps) {
   const gradId = useId().replace(/:/g, "");
   const [selectedDate, setSelectedDate] = useState<ProgressPoint["date"] | null>(
@@ -39,7 +41,7 @@ export function LineChart({
             {subtitle && <small>{subtitle}</small>}
           </div>
           <span className="pill">
-            {latest ? `${latest.value.toFixed(1)}${unit}` : "—"}
+            {latest ? `${latest.value.toFixed(decimals)}${unit}` : "—"}
           </span>
         </div>
         {latest && (
@@ -117,9 +119,9 @@ export function LineChart({
           {subtitle && <small>{subtitle}</small>}
         </div>
         <span className={`status-pill mono ${deltaClassName}`}>
-          {points[0].value.toFixed(1)} → {latest!.value.toFixed(1)}
+          {points[0].value.toFixed(decimals)} → {latest!.value.toFixed(decimals)}
           {unit} ({delta >= 0 ? "+" : ""}
-          {delta.toFixed(1)})
+          {delta.toFixed(decimals)})
         </span>
       </div>
 
@@ -154,7 +156,7 @@ export function LineChart({
                 y={y + 4}
                 textAnchor="end"
               >
-                {val.toFixed(1)}
+                {val.toFixed(decimals)}
               </text>
             </g>
           );
@@ -184,7 +186,7 @@ export function LineChart({
       <p style={{ margin: 0, fontSize: "0.78rem", color: "var(--muted)" }}>
         Vybraný bod: <strong>{formatSlovakDate(selectedPoint.date)}</strong> ·{" "}
         <strong className="mono" style={{ color: "var(--text-strong)" }}>
-          {selectedPoint.value.toFixed(1)}
+          {selectedPoint.value.toFixed(decimals)}
           {unit}
         </strong>
       </p>

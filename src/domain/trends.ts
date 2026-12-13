@@ -1,5 +1,6 @@
 import type { ExercisePhaseEvaluation } from "./performance";
 import { RECOMMENDATION_CONFIG } from "./recommendationConfig";
+import type { NutritionPhase } from "./types";
 
 export type TrendTone = "positive" | "negative" | "neutral" | "warning";
 
@@ -91,6 +92,80 @@ export function classifyPhaseStrengthTrend(
   return {
     ...neutral("stabilné"),
     label: evaluation.badgeLabel
+  };
+}
+
+export function classifyRelativeStrengthTrend(
+  relativeStrengthPercent: number | null,
+  phase: NutritionPhase
+): TrendClassification {
+  if (relativeStrengthPercent === null || !finite(relativeStrengthPercent)) {
+    return { ...neutral("málo dát"), label: "Zbierame dáta" };
+  }
+
+  if (phase === "cut" || phase === "maintenance") {
+    if (relativeStrengthPercent >= 1.0) {
+      return {
+        tone: "positive",
+        className: "status-good",
+        badge: "zlepšenie",
+        label: "Rast relat. sily"
+      };
+    }
+    if (relativeStrengthPercent >= -1.0) {
+      return {
+        tone: "positive",
+        className: "status-good",
+        badge: "stabilné",
+        label: "Sila udržaná"
+      };
+    }
+    if (relativeStrengthPercent >= -3.0) {
+      return {
+        tone: "warning",
+        className: "status-warning",
+        badge: "pokles",
+        label: "Mierny výkyv"
+      };
+    }
+    return {
+      tone: "negative",
+      className: "status-danger",
+      badge: "pokles",
+      label: "Pokles sily"
+    };
+  }
+
+  // lean_bulk
+  if (relativeStrengthPercent >= 0.5) {
+    return {
+      tone: "positive",
+      className: "status-good",
+      badge: "zlepšenie",
+      label: "Progres"
+    };
+  }
+  if (relativeStrengthPercent >= -1.5) {
+    return {
+      tone: "neutral",
+      className: "trend-neutral",
+      badge: "stabilné",
+      label: "Stabilná"
+    };
+  }
+  if (relativeStrengthPercent >= -3.0) {
+    return {
+      tone: "warning",
+      className: "status-warning",
+      badge: "pokles",
+      label: "Pokles"
+    };
+  }
+  return {
+    tone: "negative",
+    className: "status-danger",
+    badge: "pokles",
+    label: "Pokles sily"
   };
 }
 

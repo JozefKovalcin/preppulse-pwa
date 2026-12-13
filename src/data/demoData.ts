@@ -1,4 +1,4 @@
-import { calculateMacros } from "../domain/macros";
+import { calculateMacros, sortTargetPeriodsAsc } from "../domain/macros";
 import {
   CALIBRATION_PROFILE,
   DEFAULT_EXERCISES,
@@ -129,16 +129,18 @@ function normalizeDemoState(raw: unknown): DemoState {
         .filter((s): s is TopSet => s !== null)
     : [];
   const targets = Array.isArray(obj.targets)
-    ? obj.targets
-        .map((t) =>
-          t && typeof t === "object"
-            ? migrateLegacyTarget(
-                t as Record<string, unknown>,
-                String((t as Record<string, unknown>).id ?? "")
-              )
-            : null
-        )
-        .filter((t): t is TargetPeriod => t !== null)
+    ? sortTargetPeriodsAsc(
+        obj.targets
+          .map((t) =>
+            t && typeof t === "object"
+              ? migrateLegacyTarget(
+                  t as Record<string, unknown>,
+                  String((t as Record<string, unknown>).id ?? "")
+                )
+              : null
+          )
+          .filter((t): t is TargetPeriod => t !== null)
+      )
     : [];
   const recommendations = Array.isArray(obj.recommendations)
     ? (obj.recommendations as StoredRecommendation[])
@@ -168,7 +170,10 @@ export function createDemoTrackerData(storage: Storage): TrackerDataSource {
     }
   };
   const write = (value: DemoState) => {
-    const clean = stripUndefinedDeep(value);
+    const clean = stripUndefinedDeep({
+      ...value,
+      targets: sortTargetPeriodsAsc(value.targets)
+    });
     storage.setItem(DEMO_STORAGE_KEY, JSON.stringify(clean));
     syncStore.markLocal();
     listeners.forEach((listener) => listener(structuredClone(clean)));

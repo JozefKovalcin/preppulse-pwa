@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   classifyCalorieAdherence,
   classifyCalorieAdherenceTrend,
+  classifyRelativeStrengthTrend,
   classifyStrengthTrend,
   classifyWaistTrend,
   classifyWeightTrend
@@ -98,6 +99,51 @@ describe("semantic trend classification", () => {
       tone: "positive",
       className: "trend-positive",
       badge: "zlepšenie"
+    });
+  });
+
+  it("classifies relative strength semantically by nutrition phase with descriptive Slovak labels", () => {
+    expect(classifyRelativeStrengthTrend(null, "cut")).toMatchObject({
+      tone: "neutral",
+      badge: "málo dát",
+      label: "Zbierame dáta"
+    });
+
+    // In cut, maintaining relative strength (>= -1.0%) is positive
+    expect(classifyRelativeStrengthTrend(1.4, "cut")).toMatchObject({
+      tone: "positive",
+      className: "status-good",
+      label: "Rast relat. sily"
+    });
+    expect(classifyRelativeStrengthTrend(-0.5, "cut")).toMatchObject({
+      tone: "positive",
+      className: "status-good",
+      label: "Sila udržaná"
+    });
+    expect(classifyRelativeStrengthTrend(-2.0, "cut")).toMatchObject({
+      tone: "warning",
+      className: "status-warning",
+      label: "Mierny výkyv"
+    });
+    expect(classifyRelativeStrengthTrend(-3.6, "cut")).toMatchObject({
+      tone: "negative",
+      className: "status-danger",
+      label: "Pokles sily"
+    });
+
+    // In lean_bulk, progression >= +0.5% is positive, slight fluctuation is neutral, drop is warning/negative
+    expect(classifyRelativeStrengthTrend(1.1, "lean_bulk")).toMatchObject({
+      tone: "positive",
+      className: "status-good",
+      label: "Progres"
+    });
+    expect(classifyRelativeStrengthTrend(-0.4, "lean_bulk")).toMatchObject({
+      tone: "neutral",
+      label: "Stabilná"
+    });
+    expect(classifyRelativeStrengthTrend(-2.2, "lean_bulk")).toMatchObject({
+      tone: "warning",
+      className: "status-warning"
     });
   });
 });

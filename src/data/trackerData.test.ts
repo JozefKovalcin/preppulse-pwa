@@ -3,6 +3,13 @@ import { CALIBRATION_PROFILE } from "../domain/defaults";
 import type { StoredRecommendation } from "./trackerData";
 
 const firestore = vi.hoisted(() => {
+  class FakeFieldValue {
+    readonly _methodName: string;
+    constructor(methodName = "serverTimestamp") {
+      this._methodName = methodName;
+    }
+  }
+  const timestampSentinel = new FakeFieldValue();
   let resolveCommit = () => {};
   const refPath = (...parts: unknown[]) =>
     parts
@@ -34,6 +41,7 @@ const firestore = vi.hoisted(() => {
     getDocs,
     setDoc,
     onSnapshot,
+    timestampSentinel,
     resolveCommit: () => resolveCommit()
   };
 });
@@ -45,7 +53,7 @@ vi.mock("firebase/firestore", () => ({
   getDoc: firestore.getDoc,
   getDocs: firestore.getDocs,
   onSnapshot: firestore.onSnapshot,
-  serverTimestamp: vi.fn(() => "timestamp"),
+  serverTimestamp: vi.fn(() => firestore.timestampSentinel),
   setDoc: firestore.setDoc,
   waitForPendingWrites: vi.fn(() => Promise.resolve()),
   writeBatch: vi.fn(() => firestore.batch)
@@ -130,6 +138,98 @@ describe("cloud seeding", () => {
     expect(firestore.getDocs).toHaveBeenCalledWith("users/user-1/exercises");
     expect(firestore.getDocs).toHaveBeenCalledWith("users/user-1/trainingDays");
   });
+
+  it("materializes migrated workoutTemplates for an upgrading v2 cloud user when profile exists and workoutTemplates is empty", async () => {
+    firestore.getDoc.mockResolvedValueOnce({ exists: () => true });
+    firestore.getDocs.mockImplementation(async (ref: string) => {
+      if (ref === "users/v2-user/workoutTemplates") {
+        return { empty: true, docs: [] };
+      }
+      if (ref === "users/v2-user/trainingDays") {
+        return {
+          empty: false,
+          docs: [
+            {
+              id: "1",
+              data: () => ({
+                weekday: 1,
+                label: "Push Day",
+                enabled: true,
+                exerciseIds: ["flat-bench-press"],
+                categoryNames: []
+              })
+            },
+            {
+              id: "3",
+              data: () => ({
+                weekday: 3,
+                label: "Pull Day",
+                enabled: true,
+                exerciseIds: ["chest-supported-row"],
+                categoryNames: []
+              })
+            },
+            {
+              id: "5",
+              data: () => ({
+                weekday: 5,
+                label: "Rest",
+                enabled: false,
+                exerciseIds: [],
+                categoryNames: []
+              })
+            }
+          ]
+        };
+      }
+      if (ref === "users/v2-user/exercises") {
+        return {
+          empty: false,
+          docs: [
+            {
+              id: "flat-bench-press",
+              data: () => ({
+                name: "Flat Bench Press",
+                muscleGroup: "Hrudník",
+                repMin: 6,
+                repMax: 10,
+                isMain: true
+              })
+            },
+            {
+              id: "chest-supported-row",
+              data: () => ({
+                name: "Chest-supported row",
+                muscleGroup: "Chrbát",
+                repMin: 8,
+                repMax: 12,
+                isMain: true
+              })
+            }
+          ]
+        };
+      }
+      return { empty: true, docs: [] };
+    });
+    firestore.commit.mockResolvedValueOnce(undefined);
+
+    await seedIfNeeded("v2-user");
+
+    expect(firestore.commit).toHaveBeenCalledOnce();
+    const writtenRefs = firestore.batch.set.mock.calls.map(([ref]) => String(ref));
+    expect(writtenRefs).toEqual([
+      "users/v2-user/workoutTemplates/migrated-day-1",
+      "users/v2-user/workoutTemplates/migrated-day-3"
+    ]);
+    const firstPayload = firestore.batch.set.mock.calls[0]?.[1];
+    expect(firstPayload).toMatchObject({
+      id: "migrated-day-1",
+      name: "Push Day",
+      order: 0,
+      exercises: [{ exerciseId: "flat-bench-press", targetSets: 3 }]
+    });
+    expect(firstPayload.updatedAt).toBe(firestore.timestampSentinel);
+  });
 });
 
 describe("cloud recommendation decisions", () => {
@@ -180,6 +280,10 @@ describe("cloud writes", () => {
 
     const dailyPayload = firestore.setDoc.mock.calls[0][1];
     expect(dailyPayload).not.toHaveProperty("dayTypeOverride");
+    expect(Object.getPrototypeOf(firestore.timestampSentinel)).not.toBe(
+      Object.prototype
+    );
+    expect(dailyPayload.updatedAt).toBe(firestore.timestampSentinel);
 
     await saveTopSet("user-1", {
       id: "2026-06-19__bench",

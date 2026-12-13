@@ -174,13 +174,25 @@ function ExerciseSetTableBody({
 }) {
   const { showToast } = useToast();
   const topSetId = `${selectedDate}__${exercise.id}`;
+  const snapshotSig = `${current?.updatedAtMs ?? "none"}__${current?.sets?.length ?? 0}__${latestPrevious?.updatedAtMs ?? "none"}`;
 
+  const [isDirty, setIsDirty] = useState(false);
+  const [syncedSig, setSyncedSig] = useState(snapshotSig);
   const [drafts, setDrafts] = useState<SetDraft[]>(() =>
     buildInitialDrafts(current, latestPrevious, exercise, targetSets)
   );
   const [note, setNote] = useState(current?.note ?? "");
   const [showNote, setShowNote] = useState(Boolean(current?.note));
   const [error, setError] = useState("");
+
+  if (syncedSig !== snapshotSig) {
+    setSyncedSig(snapshotSig);
+    if (!isDirty) {
+      setDrafts(buildInitialDrafts(current, latestPrevious, exercise, targetSets));
+      setNote(current?.note ?? "");
+      setShowNote(Boolean(current?.note));
+    }
+  }
 
   const persistDrafts = async (nextDrafts: SetDraft[], nextNote = note) => {
     const completedRows = nextDrafts.filter((row) => row.completed);
@@ -253,6 +265,7 @@ function ExerciseSetTableBody({
       return;
     }
 
+    setIsDirty(true);
     setDrafts(nextDrafts);
     try {
       const ok = await persistDrafts(nextDrafts);
@@ -272,6 +285,7 @@ function ExerciseSetTableBody({
     field: "weightText" | "repsText" | "rirText",
     value: string
   ) => {
+    setIsDirty(true);
     setDrafts((prev) =>
       prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row))
     );
@@ -285,6 +299,7 @@ function ExerciseSetTableBody({
 
   const addSet = () => {
     if (drafts.length >= 12) return;
+    setIsDirty(true);
     const last = drafts.at(-1) ?? {
       prevText: "—",
       weightText: "",
@@ -292,14 +307,24 @@ function ExerciseSetTableBody({
       rirText: "2",
       completed: false
     };
-    setDrafts([...drafts, { ...last, completed: false }]);
+    const next = [...drafts, { ...last, completed: false }];
+    setDrafts(next);
+    if (next.some((row) => row.completed)) {
+      void persistDrafts(next);
+    }
   };
 
   const removeSet = async () => {
     if (drafts.length <= 1) return;
+    setIsDirty(true);
+    const removedWasCompleted = drafts.at(-1)?.completed ?? false;
     const next = drafts.slice(0, -1);
     setDrafts(next);
-    if (drafts.at(-1)?.completed) {
+    if (
+      removedWasCompleted ||
+      next.some((row) => row.completed) ||
+      Boolean(current)
+    ) {
       await persistDrafts(next);
     }
   };
@@ -440,7 +465,10 @@ function ExerciseSetTableBody({
             type="text"
             placeholder="Nastavenie lavičky, pocit v sérii…"
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => {
+              setIsDirty(true);
+              setNote(e.target.value);
+            }}
             onBlur={() => {
               if (drafts.some((d) => d.completed)) {
                 void persistDrafts(drafts, note);

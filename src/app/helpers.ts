@@ -1,5 +1,19 @@
 import { subDays } from "date-fns";
-import { calculateMacros, resolveDayType } from "../domain/macros";
+import {
+  calculateMacros,
+  compareTargetPeriodsAsc,
+  compareTargetPeriodsDesc,
+  resolveDayType,
+  sortTargetPeriodsAsc,
+  sortTargetPeriodsDesc
+} from "../domain/macros";
+
+export {
+  compareTargetPeriodsAsc,
+  compareTargetPeriodsDesc,
+  sortTargetPeriodsAsc,
+  sortTargetPeriodsDesc
+};
 import type {
   DayType,
   LocalDate,
@@ -77,9 +91,9 @@ export function dailyTargetForDate(
   snapshot: TrackerSnapshot,
   date: LocalDate
 ): MacroTargets {
-  const period = [...snapshot.targets]
-    .filter((item) => item.effectiveDate <= date)
-    .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))[0];
+  const period = sortTargetPeriodsDesc(
+    snapshot.targets.filter((item) => item.effectiveDate <= date)
+  )[0];
   if (period?.daily) return period.daily;
   if (snapshot.profile?.dailyTargets) return snapshot.profile.dailyTargets;
   return calculateMacros(2100, 190, 45);
@@ -90,9 +104,9 @@ export function targetsForDate(
   date: LocalDate,
   dayType: DayType
 ): MacroTargets {
-  const period = [...targets]
-    .filter((item) => item.effectiveDate <= date)
-    .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))[0];
+  const period = sortTargetPeriodsDesc(
+    targets.filter((item) => item.effectiveDate <= date)
+  )[0];
   return (
     period?.daily ??
     period?.[dayType] ??
@@ -107,9 +121,9 @@ export function recentDates(end: LocalDate, count: number) {
 }
 
 export function currentTargetPeriod(targets: TargetPeriod[], today: LocalDate) {
-  return [...targets]
-    .filter((period) => period.effectiveDate <= today)
-    .sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate))[0];
+  return sortTargetPeriodsDesc(
+    targets.filter((period) => period.effectiveDate <= today)
+  )[0];
 }
 
 export function targetForEntry(

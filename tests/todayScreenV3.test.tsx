@@ -5,6 +5,7 @@ import { createDemoTrackerData } from "../src/data/demoData";
 import type { TrackerSnapshot } from "../src/data/trackerData";
 import { HeroTargetRingCard } from "../src/app/components/HeroTargetRingCard";
 import { PhaseCoachCard } from "../src/app/components/PhaseCoachCard";
+import { currentTargetPeriod, dailyTargetForDate, targetsForDate } from "../src/app/helpers";
 import { TodayScreen } from "../src/app/screens/TodayScreen";
 import { ToastProvider } from "../src/app/ui/Toast";
 import type { DailyEntry, LocalDate } from "../src/domain/types";
@@ -121,6 +122,17 @@ describe("TodayScreen v3 (PrepPulse Dnes)", () => {
     expect(screen.getByLabelText(/kalórie spolu/i)).toHaveValue(2250);
     expect(screen.getByTestId("kcal-ring-pct")).toHaveTextContent("107%");
 
+    // Clearing all three macro inputs clears auto-calculated calories instead of leaving stale partial kcal
+    await user.clear(pInput);
+    await user.clear(cInput);
+    await user.clear(fInput);
+    expect(screen.getByLabelText(/kalórie spolu/i)).toHaveValue(null);
+
+    await user.type(pInput, "200");
+    await user.type(cInput, "250");
+    await user.type(fInput, "50");
+    expect(screen.getByLabelText(/kalórie spolu/i)).toHaveValue(2250);
+
     await user.click(screen.getByRole("button", { name: /uložiť dnešný záznam/i }));
 
     view.rerender(
@@ -194,5 +206,72 @@ describe("TodayScreen v3 (PrepPulse Dnes)", () => {
     await user.click(applyBtn);
 
     expect(snapshot.profile?.dailyTargets.calories).toBe(1950);
+  });
+
+  it("picks the newest TargetPeriod by createdAtMs when multiple target updates occur on the same effectiveDate", async () => {
+    const data = createDemoTrackerData(localStorage);
+    await data.seedIfNeeded("demo");
+    let snapshot!: TrackerSnapshot;
+    data.subscribeTracker("demo", (s) => {
+      snapshot = s;
+    });
+
+    const olderSameDay = {
+      id: "2026-11-24-morning",
+      effectiveDate: "2026-11-24" as const,
+      daily: { calories: 2400, proteinGrams: 180, carbsGrams: 308, fatGrams: 50 },
+      training: { calories: 2400, proteinGrams: 180, carbsGrams: 308, fatGrams: 50 },
+      rest: { calories: 2400, proteinGrams: 180, carbsGrams: 308, fatGrams: 50 },
+      reason: "Ranná kalibrácia",
+      createdAtMs: 1_000,
+      adaptiveTdeeKcal: 2600,
+      averageCalories: 2400,
+      source: "initial" as const
+    };
+    const newerSameDay = {
+      id: "2026-11-24-evening",
+      effectiveDate: "2026-11-24" as const,
+      daily: { calories: 1850, proteinGrams: 195, carbsGrams: 166, fatGrams: 45 },
+      training: { calories: 1850, proteinGrams: 195, carbsGrams: 166, fatGrams: 45 },
+      rest: { calories: 1850, proteinGrams: 195, carbsGrams: 166, fatGrams: 45 },
+      reason: "Večerná úprava cieľov",
+      createdAtMs: 5_000,
+      adaptiveTdeeKcal: 2350,
+      averageCalories: 1850,
+      source: "manual" as const
+    };
+
+    const customSnapshot: TrackerSnapshot = {
+      ...snapshot,
+      targets: [olderSameDay, newerSameDay]
+    };
+
+    expect(dailyTargetForDate(customSnapshot, "2026-11-24").calories).toBe(1850);
+    expect(targetsForDate(customSnapshot.targets, "2026-11-24", "rest").calories).toBe(1850);
+    expect(currentTargetPeriod(customSnapshot.targets, "2026-11-24")?.id).toBe(
+      "2026-11-24-evening"
+    );
+
+    render(
+      <ToastProvider>
+        <TodayScreen
+          snapshot={customSnapshot}
+          data={data}
+          uid="demo"
+          now={new Date("2026-11-24T18:00:00")}
+          onTraining={() => {}}
+          onSettings={() => {}}
+        />
+      </ToastProvider>
+    );
+
+    expect(screen.getByLabelText(/kalórie spolu/i)).toHaveAttribute(
+      "placeholder",
+      "1850"
+    );
+    expect(screen.getByLabelText(/^proteín$/i)).toHaveAttribute(
+      "placeholder",
+      "195"
+    );
   });
 });

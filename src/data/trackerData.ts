@@ -20,7 +20,7 @@ import {
   DEFAULT_TRAINING_DAYS,
   DEFAULT_WORKOUT_TEMPLATES
 } from "../domain/defaults";
-import { calculateMacros } from "../domain/macros";
+import { calculateMacros, sortTargetPeriodsAsc } from "../domain/macros";
 import type { AdaptiveTdeeEstimate } from "../domain/adaptiveTdee";
 import { evaluateDataQuality } from "../domain/recommendations";
 import type {
@@ -444,11 +444,46 @@ export { signInWithGoogle, signOutCurrentUser, subscribeUser };
 
 export async function seedIfNeeded(uid: string) {
   const profileRef = doc(db, "users", uid, "profile", "main");
-  if ((await getDoc(profileRef)).exists()) return;
   const targetHistoryRef = path(uid, "targetHistory");
   const exercisesRef = path(uid, "exercises");
   const trainingDaysRef = path(uid, "trainingDays");
   const workoutTemplatesRef = path(uid, "workoutTemplates");
+
+  if ((await getDoc(profileRef)).exists()) {
+    const templatesSnap = await getDocs(workoutTemplatesRef);
+    if (!templatesSnap || !templatesSnap.empty) return;
+    const [trainingDaysSnap, exercisesSnap] = await Promise.all([
+      getDocs(trainingDaysRef),
+      getDocs(exercisesRef)
+    ]);
+    const mappedExercises = exercisesSnap.docs
+      .map((row) => mapExercise(row.data(), row.id))
+      .filter((row): row is Exercise => row !== null);
+    const effectiveExercises =
+      mappedExercises.length > 0 ? mappedExercises : DEFAULT_EXERCISES;
+    const migratedTemplates = !trainingDaysSnap.empty
+      ? migrateTrainingDaysToTemplates(
+          trainingDaysSnap.docs.map(
+            (row) => row.data() as Record<string, unknown>
+          ),
+          effectiveExercises
+        )
+      : DEFAULT_WORKOUT_TEMPLATES;
+    const templatesToPersist =
+      migratedTemplates.length > 0
+        ? migratedTemplates
+        : DEFAULT_WORKOUT_TEMPLATES;
+    const batch = writeBatch(db);
+    templatesToPersist.forEach((tpl) =>
+      batch.set(
+        doc(workoutTemplatesRef, tpl.id),
+        firestoreData({ ...tpl, updatedAt: serverTimestamp() })
+      )
+    );
+    await queued(batch.commit());
+    return;
+  }
+
   const daily = CALIBRATION_PROFILE.dailyTargets;
   const target: TargetPeriod = {
     id: CALIBRATION_PROFILE.startDate,
@@ -499,8 +534,24 @@ export async function seedIfNeeded(uid: string) {
       )
     );
   }
-  if (templatesSnap && templatesSnap.empty && trainingDaysSnap.empty) {
-    DEFAULT_WORKOUT_TEMPLATES.forEach((tpl) =>
+  if (templatesSnap && templatesSnap.empty) {
+    const mappedExercises = exercisesSnap.empty
+      ? DEFAULT_EXERCISES
+      : exercisesSnap.docs
+          .map((row) => mapExercise(row.data(), row.id))
+          .filter((row): row is Exercise => row !== null);
+    const initialTemplates = trainingDaysSnap.empty
+      ? DEFAULT_WORKOUT_TEMPLATES
+      : migrateTrainingDaysToTemplates(
+          trainingDaysSnap.docs.map(
+            (row) => row.data() as Record<string, unknown>
+          ),
+          mappedExercises.length > 0 ? mappedExercises : DEFAULT_EXERCISES
+        );
+    (initialTemplates.length > 0
+      ? initialTemplates
+      : DEFAULT_WORKOUT_TEMPLATES
+    ).forEach((tpl) =>
       batch.set(
         doc(workoutTemplatesRef, tpl.id),
         firestoreData({ ...tpl, updatedAt: serverTimestamp() })
@@ -540,9 +591,7 @@ export function subscribeTracker(
       trainingDays: [...value.trainingDays].sort((a, b) => a.weekday - b.weekday),
       workoutTemplates: resolvedTemplates,
       topSets: [...value.topSets].sort((a, b) => a.date.localeCompare(b.date)),
-      targets: [...value.targets].sort((a, b) =>
-        a.effectiveDate.localeCompare(b.effectiveDate)
-      ),
+      targets: sortTargetPeriodsAsc(value.targets),
       recommendations: [...value.recommendations].sort((a, b) =>
         a.windowEnd.localeCompare(b.windowEnd)
       )

@@ -1,6 +1,12 @@
 import { weekdayIso } from "./date";
 import { RECOMMENDATION_CONFIG } from "./recommendationConfig";
-import type { DayType, LocalDate, MacroTargets, TrainingDayPlan } from "./types";
+import type {
+  DayType,
+  LocalDate,
+  MacroTargets,
+  TargetPeriod,
+  TrainingDayPlan
+} from "./types";
 
 export interface LeanBulkMacroInput {
   calories: number;
@@ -115,4 +121,41 @@ export function resolveDayType(
   }
 
   return plan.find((day) => day.weekday === weekdayIso(date))?.enabled ? "training" : "rest";
+}
+
+export function compareTargetPeriodsAsc(
+  a: TargetPeriod,
+  b: TargetPeriod,
+  aIndex = 0,
+  bIndex = 0
+): number {
+  const byDate = a.effectiveDate.localeCompare(b.effectiveDate);
+  if (byDate !== 0) return byDate;
+  const byCreated = (a.createdAtMs ?? 0) - (b.createdAtMs ?? 0);
+  if (byCreated !== 0) return byCreated;
+  if (aIndex !== bIndex) return aIndex - bIndex;
+  return a.id.localeCompare(b.id);
+}
+
+export function compareTargetPeriodsDesc(
+  a: TargetPeriod,
+  b: TargetPeriod,
+  aIndex = 0,
+  bIndex = 0
+): number {
+  return compareTargetPeriodsAsc(b, a, bIndex, aIndex);
+}
+
+export function sortTargetPeriodsAsc(targets: TargetPeriod[]): TargetPeriod[] {
+  return targets
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => compareTargetPeriodsAsc(a.item, b.item, a.idx, b.idx))
+    .map(({ item }) => item);
+}
+
+export function sortTargetPeriodsDesc(targets: TargetPeriod[]): TargetPeriod[] {
+  return targets
+    .map((item, idx) => ({ item, idx }))
+    .sort((a, b) => compareTargetPeriodsDesc(a.item, b.item, a.idx, b.idx))
+    .map(({ item }) => item);
 }

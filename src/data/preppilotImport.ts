@@ -86,11 +86,17 @@ function mapPrepPilotRow(
   const date = typeof raw.date === "string" ? raw.date.trim() : "";
   if (!isLocalDate(date) || date > maxDate) return null;
 
-  const weightKg = parseFlexibleNumber(raw.weight ?? raw.weightKg);
+  const weightKg = parseFlexibleNumber(raw.weight ?? raw.weightKg ?? raw.weightkg);
   const explicitKcal = parseFlexibleNumber(raw.kcal ?? raw.calories);
-  const proteinGrams = parseFlexibleNumber(raw.p ?? raw.protein ?? raw.proteinGrams);
-  const carbsGrams = parseFlexibleNumber(raw.c ?? raw.carbs ?? raw.carbsGrams);
-  const fatGrams = parseFlexibleNumber(raw.f ?? raw.fat ?? raw.fatGrams);
+  const proteinGrams = parseFlexibleNumber(
+    raw.p ?? raw.protein ?? raw.proteinGrams ?? raw.proteingrams
+  );
+  const carbsGrams = parseFlexibleNumber(
+    raw.c ?? raw.carbs ?? raw.carbsGrams ?? raw.carbsgrams
+  );
+  const fatGrams = parseFlexibleNumber(
+    raw.f ?? raw.fat ?? raw.fatGrams ?? raw.fatgrams
+  );
 
   const calories = resolveDailyEntryCalories({
     calories: explicitKcal !== undefined ? Math.round(explicitKcal) : undefined,
@@ -229,6 +235,50 @@ export function parsePrepPilotHtml(
   };
 }
 
+function detectCsvSeparator(headerLine: string): string {
+  let inQuotes = false;
+  for (let i = 0; i < headerLine.length; i++) {
+    const ch = headerLine[i];
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+    } else if (!inQuotes && ch === ";") {
+      return ";";
+    }
+  }
+  return ",";
+}
+
+function splitCsvLine(line: string, separator: string): string[] {
+  const cols: string[] = [];
+  let current = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (line[i + 1] === '"') {
+          current += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === separator) {
+      cols.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  cols.push(current.trim());
+  return cols;
+}
+
 export function parsePrepPilotCsv(
   csv: string,
   maxDate: LocalDate
@@ -239,8 +289,10 @@ export function parsePrepPilotCsv(
   }
   const lines = clean.split(/\r?\n/);
   const headerLine = lines.shift()!;
-  const separator = headerLine.includes(";") ? ";" : ",";
-  const headers = headerLine.split(separator).map((h) => h.trim().toLowerCase());
+  const separator = detectCsvSeparator(headerLine);
+  const headers = splitCsvLine(headerLine, separator).map((h) =>
+    h.trim().toLowerCase()
+  );
 
   if (!headers.includes("date")) {
     throw new Error("CSV súboru chýba stĺpec date.");
@@ -252,10 +304,10 @@ export function parsePrepPilotCsv(
 
   for (const line of lines) {
     if (!line.trim()) continue;
-    const cols = line.split(separator);
+    const cols = splitCsvLine(line, separator);
     const row: Record<string, unknown> = {};
     headers.forEach((header, idx) => {
-      row[header] = cols[idx]?.trim() ?? "";
+      row[header] = cols[idx] ?? "";
     });
     const mapped = mapPrepPilotRow(row, maxDate, nowMs);
     if (!mapped) {

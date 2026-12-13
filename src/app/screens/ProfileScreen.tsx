@@ -84,6 +84,7 @@ export function ProfileScreen(props: ProfileScreenProps) {
     p.ageYears ?? "",
     p.heightCm ?? "",
     p.bodyFatPercent ?? "",
+    p.measuredRmrKcal ?? "",
     p.experienceYears ?? "",
     p.activityFactor ?? "",
     String(Boolean(p.waterFluctuation)),
@@ -120,6 +121,9 @@ function ProfileScreenBody({
   const [bodyFat, setBodyFat] = useState(
     profile.bodyFatPercent !== undefined ? String(profile.bodyFatPercent) : ""
   );
+  const [measuredRmr, setMeasuredRmr] = useState(
+    profile.measuredRmrKcal !== undefined ? String(profile.measuredRmrKcal) : ""
+  );
   const [experienceYears, setExperienceYears] = useState(
     profile.experienceYears !== undefined ? String(profile.experienceYears) : ""
   );
@@ -141,6 +145,12 @@ function ProfileScreenBody({
   const [editingTemplateName, setEditingTemplateName] = useState("");
   const [newExName, setNewExName] = useState("");
   const [newExGroup, setNewExGroup] = useState("Hrudník");
+  const [confirmDeleteEntryDate, setConfirmDeleteEntryDate] =
+    useState<LocalDate | null>(null);
+  const [confirmDeleteTemplateId, setConfirmDeleteTemplateId] = useState<
+    string | null
+  >(null);
+  const [showAllEntries, setShowAllEntries] = useState(false);
   const [importStatus, setImportStatus] = useState("");
   const [pendingImport, setPendingImport] = useState<
     | {
@@ -177,16 +187,30 @@ function ProfileScreenBody({
       phase,
       preset,
       calorieFloorKcal: parseNum(floor) ?? 1400,
-      ...(sex === "male" || sex === "female" ? { sexForEquation: sex } : {}),
-      ...(parseNum(age) !== undefined ? { ageYears: Math.round(parseNum(age)!) } : {}),
-      ...(parseNum(height) !== undefined ? { heightCm: parseNum(height)! } : {}),
-      ...(parseNum(bodyFat) !== undefined ? { bodyFatPercent: parseNum(bodyFat)! } : {}),
-      ...(parseNum(experienceYears) !== undefined
-        ? { experienceYears: parseNum(experienceYears)! }
-        : {}),
+      sexForEquation: sex === "male" || sex === "female" ? sex : undefined,
+      ageYears: parseNum(age) !== undefined ? Math.round(parseNum(age)!) : undefined,
+      heightCm: parseNum(height),
+      bodyFatPercent: parseNum(bodyFat),
+      measuredRmrKcal:
+        parseNum(measuredRmr) !== undefined
+          ? Math.round(parseNum(measuredRmr)!)
+          : undefined,
+      experienceYears: parseNum(experienceYears),
       activityFactor: parseNum(activityFactor) ?? 1.55
     }),
-    [activityFactor, age, bodyFat, experienceYears, floor, height, phase, preset, profile, sex]
+    [
+      activityFactor,
+      age,
+      bodyFat,
+      experienceYears,
+      floor,
+      height,
+      measuredRmr,
+      phase,
+      preset,
+      profile,
+      sex
+    ]
   );
 
   const initialEstimate = useMemo(
@@ -212,6 +236,7 @@ function ProfileScreenBody({
       fatGrams: Math.round(parseNum(fat) ?? 0)
     };
     const phaseChanged = phase !== profile.phase;
+    const presetChanged = preset !== profile.preset;
     const targetsChanged =
       dailyTargets.calories !== profile.dailyTargets.calories ||
       dailyTargets.proteinGrams !== profile.dailyTargets.proteinGrams ||
@@ -224,6 +249,12 @@ function ProfileScreenBody({
       phase,
       preset,
       phaseStartedAtDate: phaseChanged ? today : profile.phaseStartedAtDate,
+      ...(phaseChanged || presetChanged
+        ? {
+            customTargetMinPct: undefined,
+            customTargetMaxPct: undefined
+          }
+        : {}),
       dailyTargets,
       calorieFloorKcal: Math.round(parseNum(floor) ?? 1400),
       waterFluctuation,
@@ -232,6 +263,10 @@ function ProfileScreenBody({
       ageYears: parseNum(age) !== undefined ? Math.round(parseNum(age)!) : undefined,
       heightCm: parseNum(height),
       bodyFatPercent: parseNum(bodyFat),
+      measuredRmrKcal:
+        parseNum(measuredRmr) !== undefined
+          ? Math.round(parseNum(measuredRmr)!)
+          : undefined,
       experienceYears: parseNum(experienceYears),
       activityFactor: parseNum(activityFactor) ?? 1.55,
       trainingCalories: dailyTargets.calories,
@@ -601,7 +636,7 @@ function ProfileScreenBody({
         </div>
 
         <details>
-          <summary style={{ cursor: "pointer", fontSize: "0.82rem", fontWeight: 700, color: "var(--muted)", padding: "6px 0" }}>
+          <summary style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--muted)", padding: "6px 0" }}>
             Voliteľné údaje a kalkulačka počiatočného TDEE
           </summary>
           <div style={{ display: "grid", gap: 10, paddingTop: 10 }}>
@@ -633,6 +668,18 @@ function ProfileScreenBody({
               <label htmlFor="prof-act">
                 <span>Faktor aktivity</span>
                 <input id="prof-act" type="number" step="0.05" value={activityFactor} onChange={(e) => setActivityFactor(e.target.value)} />
+              </label>
+              <label htmlFor="prof-rmr">
+                <span>Merané RMR (kcal)</span>
+                <input
+                  id="prof-rmr"
+                  type="number"
+                  min="800"
+                  max="4000"
+                  placeholder="voliteľné"
+                  value={measuredRmr}
+                  onChange={(e) => setMeasuredRmr(e.target.value)}
+                />
               </label>
             </div>
 
@@ -713,14 +760,15 @@ function ProfileScreenBody({
 
         <label
           htmlFor="unified-file-import"
-          className="secondary"
+          className="secondary file-upload-trigger"
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             minHeight: 48,
             cursor: "pointer",
-            textAlign: "center"
+            textAlign: "center",
+            position: "relative"
           }}
         >
           <span>Importovať súbor (.html / .csv / .json)</span>
@@ -728,8 +776,8 @@ function ProfileScreenBody({
             id="unified-file-import"
             aria-label="Importovať súbor"
             type="file"
+            className="sr-only"
             accept=".html,.htm,.csv,.json,text/html,text/csv,application/json"
-            style={{ display: "none" }}
             onChange={(e) => void handleFileImport(e)}
           />
         </label>
@@ -817,55 +865,102 @@ function ProfileScreenBody({
             PrepPilotu.
           </p>
         ) : (
-          <div className="table-wrap">
-            <table className="log-table">
-              <thead>
-                <tr>
-                  <th>Dátum</th>
-                  <th>kg</th>
-                  <th>kcal</th>
-                  <th>P</th>
-                  <th>S</th>
-                  <th>T</th>
-                  <th>Akcie</th>
-                </tr>
-              </thead>
-              <tbody>
-                {reverseEntries.slice(0, 60).map((entry) => {
-                  const dateLabel = formatSlovakDate(entry.date);
-                  const resolvedKcal = resolveDailyEntryCalories(entry);
-                  return (
-                    <tr key={entry.date}>
-                      <td>{dateLabel}</td>
-                      <td>{entry.weightKg !== undefined ? entry.weightKg.toFixed(1) : "—"}</td>
-                      <td>{resolvedKcal ?? "—"}</td>
-                      <td>{entry.proteinGrams ?? "—"}</td>
-                      <td>{entry.carbsGrams ?? "—"}</td>
-                      <td>{entry.fatGrams ?? "—"}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="text-button"
-                          aria-label={`Upraviť záznam ${dateLabel}`}
-                          onClick={() => onEditDay(entry.date)}
-                        >
-                          Upraviť
-                        </button>
-                        <button
-                          type="button"
-                          className="text-button danger"
-                          aria-label={`Zmazať záznam ${dateLabel}`}
-                          onClick={() => void data.deleteDailyEntry(uid, entry.date)}
-                        >
-                          Zmazať
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="table-wrap">
+              <table className="log-table">
+                <thead>
+                  <tr>
+                    <th>Dátum</th>
+                    <th>kg</th>
+                    <th>kcal</th>
+                    <th>P</th>
+                    <th>S</th>
+                    <th>T</th>
+                    <th>Akcie</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(showAllEntries
+                    ? reverseEntries
+                    : reverseEntries.slice(0, 60)
+                  ).map((entry) => {
+                    const dateLabel = formatSlovakDate(entry.date);
+                    const resolvedKcal = resolveDailyEntryCalories(entry);
+                    const isConfirming = confirmDeleteEntryDate === entry.date;
+                    return (
+                      <tr key={entry.date}>
+                        <td>{dateLabel}</td>
+                        <td>
+                          {entry.weightKg !== undefined
+                            ? entry.weightKg.toFixed(1)
+                            : "—"}
+                        </td>
+                        <td>{resolvedKcal ?? "—"}</td>
+                        <td>{entry.proteinGrams ?? "—"}</td>
+                        <td>{entry.carbsGrams ?? "—"}</td>
+                        <td>{entry.fatGrams ?? "—"}</td>
+                        <td>
+                          {isConfirming ? (
+                            <>
+                              <button
+                                type="button"
+                                className="text-button danger"
+                                aria-label={`Potvrdiť zmazanie záznamu ${dateLabel}`}
+                                onClick={async () => {
+                                  await data.deleteDailyEntry(uid, entry.date);
+                                  setConfirmDeleteEntryDate(null);
+                                  showToast(`Záznam ${dateLabel} bol zmazaný`);
+                                }}
+                              >
+                                Potvrdiť zmazanie
+                              </button>
+                              <button
+                                type="button"
+                                className="text-button"
+                                onClick={() => setConfirmDeleteEntryDate(null)}
+                              >
+                                Zrušiť
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="text-button"
+                                aria-label={`Upraviť záznam ${dateLabel}`}
+                                onClick={() => onEditDay(entry.date)}
+                              >
+                                Upraviť
+                              </button>
+                              <button
+                                type="button"
+                                className="text-button danger"
+                                aria-label={`Zmazať záznam ${dateLabel}`}
+                                onClick={() =>
+                                  setConfirmDeleteEntryDate(entry.date)
+                                }
+                              >
+                                Zmazať
+                              </button>
+                            </>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {!showAllEntries && reverseEntries.length > 60 && (
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setShowAllEntries(true)}
+              >
+                Zobraziť všetky záznamy ({reverseEntries.length})
+              </button>
+            )}
+          </>
         )}
       </section>
 
@@ -959,23 +1054,46 @@ function ProfileScreenBody({
                     Premenovať
                   </button>
                 )}
-                {activeTemplates.length > 1 && (
-                  <button
-                    type="button"
-                    className="text-button danger"
-                    aria-label={`Zmazať šablónu ${tpl.name}`}
-                    onClick={() => void data.deleteWorkoutTemplate(uid, tpl.id)}
-                  >
-                    Zmazať
-                  </button>
-                )}
+                {activeTemplates.length > 1 &&
+                  (confirmDeleteTemplateId === tpl.id ? (
+                    <>
+                      <button
+                        type="button"
+                        className="text-button danger"
+                        aria-label={`Potvrdiť zmazanie šablóny ${tpl.name}`}
+                        onClick={async () => {
+                          await data.deleteWorkoutTemplate(uid, tpl.id);
+                          setConfirmDeleteTemplateId(null);
+                          showToast(`Šablóna „${tpl.name}“ bola zmazaná`);
+                        }}
+                      >
+                        Potvrdiť zmazanie
+                      </button>
+                      <button
+                        type="button"
+                        className="text-button"
+                        onClick={() => setConfirmDeleteTemplateId(null)}
+                      >
+                        Zrušiť
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className="text-button danger"
+                      aria-label={`Zmazať šablónu ${tpl.name}`}
+                      onClick={() => setConfirmDeleteTemplateId(tpl.id)}
+                    >
+                      Zmazať
+                    </button>
+                  ))}
               </div>
             </div>
           ))}
         </div>
 
         <details>
-          <summary style={{ cursor: "pointer", fontSize: "0.82rem", fontWeight: 700, color: "var(--muted)", padding: "6px 0" }}>
+          <summary style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--muted)", padding: "6px 0" }}>
             Spravovať katalóg cvikov ({activeExercises.length})
           </summary>
           <div style={{ display: "grid", gap: 10, paddingTop: 10 }}>

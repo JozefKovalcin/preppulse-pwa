@@ -299,6 +299,112 @@ describe("evaluatePhaseCoach", () => {
     expect(snoozed.action).toBe("hold");
     expect(snoozed.statusLabel).toBe("NEDÁVNO PONECHANÉ");
   });
+
+  it("holds with STOP HRANICA when macro-squeeze absoluteFloor prevents reducing calories below activeDailyTargets", () => {
+    // At 85 kg: minFat = round(85 * 0.5) = 43g (387 kcal), minCarbs = 50g (200 kcal).
+    // With 235g protein (940 kcal), absoluteFloor = 940 + 387 + 200 = 1527 -> 1530 kcal > 1500 kcal,
+    // while calorieFloorKcal = 1400 and step = 100 (candidateCalories = 1400 >= calorieFloorKcal).
+    const macroSqueezedCutEntries = buildLinearSeries({
+      startWeight: 85,
+      weeklyPctChange: -0.2,
+      kcal: 1500
+    });
+    const squeezedCut = evaluatePhaseCoach({
+      profile: makeProfile({
+        calorieFloorKcal: 1400,
+        weeklyRecovery: "good",
+        weeklyRecoveryDate: "2026-11-14",
+        dailyTargets: {
+          calories: 1500,
+          proteinGrams: 235,
+          carbsGrams: 50,
+          fatGrams: 45
+        }
+      }),
+      entries: macroSqueezedCutEntries,
+      targets: [],
+      today: "2026-11-14"
+    });
+    expect(squeezedCut.action).toBe("hold");
+    expect(squeezedCut.statusLabel).toBe("STOP HRANICA");
+    expect(squeezedCut.calorieDelta).toBe(0);
+    expect(squeezedCut.suggestedTargets).toBeUndefined();
+
+    // Also verify calorieFloorKcal = 1400 with 1500 kcal target on stalled cut (-150 step)
+    const floorSqueezedCut = evaluatePhaseCoach({
+      profile: makeProfile({
+        calorieFloorKcal: 1400,
+        weeklyRecovery: "good",
+        weeklyRecoveryDate: "2026-11-14",
+        dailyTargets: {
+          calories: 1500,
+          proteinGrams: 190,
+          carbsGrams: 90,
+          fatGrams: 45
+        }
+      }),
+      entries: buildLinearSeries({
+        startWeight: 85,
+        weeklyPctChange: -0.02,
+        kcal: 1500
+      }),
+      targets: [],
+      today: "2026-11-14"
+    });
+    expect(floorSqueezedCut.action).toBe("hold");
+    expect(floorSqueezedCut.statusLabel).toBe("STOP HRANICA");
+    expect(floorSqueezedCut.calorieDelta).toBe(0);
+    expect(floorSqueezedCut.suggestedTargets).toBeUndefined();
+
+    // Also verify lean_bulk and partial clamp delta accuracy (1560 -> 1530 = -30 kcal)
+    const squeezedBulk = evaluatePhaseCoach({
+      profile: makeProfile({
+        phase: "lean_bulk",
+        preset: "bulk_advanced",
+        calorieFloorKcal: 1400,
+        dailyTargets: {
+          calories: 1500,
+          proteinGrams: 235,
+          carbsGrams: 50,
+          fatGrams: 45
+        }
+      }),
+      entries: buildLinearSeries({
+        startWeight: 85,
+        weeklyPctChange: 0.65,
+        kcal: 1500
+      }),
+      targets: [],
+      today: "2026-11-14"
+    });
+    expect(squeezedBulk.action).toBe("hold");
+    expect(squeezedBulk.statusLabel).toBe("STOP HRANICA");
+    expect(squeezedBulk.suggestedTargets).toBeUndefined();
+
+    const partiallyClampedBulk = evaluatePhaseCoach({
+      profile: makeProfile({
+        phase: "lean_bulk",
+        preset: "bulk_advanced",
+        calorieFloorKcal: 1400,
+        dailyTargets: {
+          calories: 1560,
+          proteinGrams: 235,
+          carbsGrams: 55,
+          fatGrams: 45
+        }
+      }),
+      entries: buildLinearSeries({
+        startWeight: 85,
+        weeklyPctChange: 0.65,
+        kcal: 1560
+      }),
+      targets: [],
+      today: "2026-11-14"
+    });
+    expect(partiallyClampedBulk.action).toBe("decrease");
+    expect(partiallyClampedBulk.suggestedTargets?.calories).toBe(1530);
+    expect(partiallyClampedBulk.calorieDelta).toBe(-30);
+  });
 });
 
 describe("recalculateTargetMacros", () => {

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { evaluatePhaseCoach } from "../../domain/coachingEngine";
 import {
+  evaluateExerciseInPhase,
   summarizePhasePerformance,
   workoutE1Rm
 } from "../../domain/performance";
@@ -11,7 +12,8 @@ import {
 } from "../../domain/progress";
 import {
   classifyPhaseStrengthTrend,
-  classifyPhaseWeightTrend
+  classifyPhaseWeightTrend,
+  classifyRelativeStrengthTrend
 } from "../../domain/trends";
 import type { LocalDate } from "../../domain/types";
 import type { TrackerSnapshot } from "../../data/trackerData";
@@ -84,6 +86,23 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
     targetRangePct: coach.targetRangePct,
     tolerancePctPoints: coach.tolerancePctPoints
   });
+  const relativeStrengthTrend = classifyRelativeStrengthTrend(
+    phasePerf.relativeStrengthPercent,
+    profile.phase
+  );
+  const selectedExerciseEval = selectedExercise
+    ? evaluateExerciseInPhase({
+        exerciseId: selectedExercise.id,
+        sets: snapshot.topSets,
+        dailyEntries: snapshot.dailyEntries,
+        phase: profile.phase,
+        phaseStartedAtDate: profile.phaseStartedAtDate,
+        asOfDate: today
+      })
+    : null;
+  const selectedExerciseTrend = selectedExerciseEval
+    ? classifyPhaseStrengthTrend(selectedExerciseEval)
+    : null;
 
   const rangeLabel =
     range === "all" ? "Všetky záznamy" : `Posledných ${range} dní`;
@@ -118,17 +137,12 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
 
         <div className="card-glass bento-card">
           <span className="bento-label">Relat. sila</span>
-          <div
-            className={`bento-val ${
-              phasePerf.relativeStrengthPercent !== null &&
-              phasePerf.relativeStrengthPercent >= -1
-                ? "status-good"
-                : ""
-            }`}
-          >
+          <div className={`bento-val ${relativeStrengthTrend.className}`}>
             {fmtSignedPct(phasePerf.relativeStrengthPercent)}
           </div>
-          <span className="bento-sub">e1RM / váha</span>
+          <span className="bento-sub">
+            {relativeStrengthTrend.label ?? "e1RM / váha"} · e1RM/kg
+          </span>
         </div>
       </div>
 
@@ -196,6 +210,7 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
           ariaLabel={`Graf sily ${selectedExercise.name}`}
           points={strengthPoints}
           unit=" kg"
+          deltaClassName={selectedExerciseTrend?.className}
         />
       )}
 
@@ -209,6 +224,7 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
         ariaLabel="Graf kalórií"
         points={caloriePoints}
         unit=" kcal"
+        decimals={0}
       />
 
       {/* Phase Strength Overview */}

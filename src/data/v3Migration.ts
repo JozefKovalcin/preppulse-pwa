@@ -35,10 +35,13 @@ export function stripUndefinedDeep<T>(value: T): T {
     return value.map((item) => stripUndefinedDeep(item)) as unknown as T;
   }
   if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .filter(([, v]) => v !== undefined && !(typeof v === "number" && Number.isNaN(v)))
-      .map(([k, v]) => [k, stripUndefinedDeep(v)]);
-    return Object.fromEntries(entries) as T;
+    const proto = Object.getPrototypeOf(value);
+    if (proto === Object.prototype || proto === null) {
+      const entries = Object.entries(value as Record<string, unknown>)
+        .filter(([, v]) => v !== undefined && !(typeof v === "number" && Number.isNaN(v)))
+        .map(([k, v]) => [k, stripUndefinedDeep(v)]);
+      return Object.fromEntries(entries) as T;
+    }
   }
   return value;
 }

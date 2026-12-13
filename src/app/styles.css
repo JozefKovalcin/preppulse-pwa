@@ -249,6 +249,30 @@ small {
   font-variant-numeric: tabular-nums;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.file-upload-trigger:has(.sr-only:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+details > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -1060,6 +1084,7 @@ small {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   overflow-x: auto;
   padding-bottom: 2px;
 }
@@ -1121,12 +1146,19 @@ small {
   font-weight: 800;
 }
 
+.rest-timer-group {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
 .rest-timer-btn {
   flex-shrink: 0;
   min-height: 44px;
-  padding: 8px 12px;
-  border-radius: 13px;
+  padding: 8px 10px 8px 12px;
+  border-radius: 13px 0 0 13px;
   border: 1px solid var(--line-strong);
+  border-right: 0;
   background: var(--elevated);
   color: var(--text-strong);
   font-family: var(--font-mono);
@@ -1137,16 +1169,40 @@ small {
   gap: 6px;
 }
 
-.rest-timer-btn.running {
+.rest-timer-preset-btn {
+  flex-shrink: 0;
+  min-height: 44px;
+  min-width: 34px;
+  padding: 8px 9px;
+  border-radius: 0 13px 13px 0;
+  border: 1px solid var(--line-strong);
+  background: var(--elevated);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.rest-timer-btn.running,
+.rest-timer-preset-btn.running {
   border-color: var(--accent-border);
   background: var(--accent-soft);
   color: var(--accent-text);
 }
 
 .workout-card {
-  padding: 18px;
+  padding: 14px 12px;
   display: grid;
   gap: 14px;
+}
+
+@media (min-width: 420px) {
+  .workout-card {
+    padding: 18px;
+  }
 }
 
 .workout-card-head {
@@ -1211,23 +1267,28 @@ small {
 
 .sets-table-head {
   display: grid;
-  grid-template-columns: 22px minmax(64px, 1.1fr) minmax(62px, 1fr) minmax(52px, 0.8fr) minmax(46px, 0.7fr) 44px;
-  gap: 6px;
-  padding: 0 6px;
-  font-size: 0.65rem;
+  grid-template-columns: 18px minmax(46px, 1.05fr) minmax(46px, 1fr) minmax(40px, 0.8fr) minmax(38px, 0.7fr) 44px;
+  gap: 4px;
+  padding: 0 5px;
+  font-size: 0.63rem;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   color: var(--subtle);
   align-items: center;
 }
 
+.sets-table-head > div,
+.set-row > div {
+  min-width: 0;
+}
+
 .set-row {
   display: grid;
-  grid-template-columns: 22px minmax(64px, 1.1fr) minmax(62px, 1fr) minmax(52px, 0.8fr) minmax(46px, 0.7fr) 44px;
-  gap: 6px;
+  grid-template-columns: 18px minmax(46px, 1.05fr) minmax(46px, 1fr) minmax(40px, 0.8fr) minmax(38px, 0.7fr) 44px;
+  gap: 4px;
   align-items: center;
-  padding: 6px;
+  padding: 6px 5px;
   border-radius: 16px;
   border: 1px solid var(--line);
   background: var(--input-bg);
@@ -1240,12 +1301,13 @@ small {
 }
 
 .set-row input {
+  min-width: 0;
   min-height: 44px;
-  padding: 6px 4px;
+  padding: 6px 3px;
   text-align: center;
   border-radius: 11px;
   font-family: var(--font-mono);
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 700;
   background: var(--surface);
 }
@@ -1512,8 +1574,9 @@ small {
 }
 
 .check-row {
+  min-height: 44px;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
   font-size: 0.82rem;
   color: var(--text);
@@ -1522,7 +1585,6 @@ small {
 .check-row input[type="checkbox"] {
   width: 20px;
   height: 20px;
-  margin-top: 2px;
   accent-color: var(--accent);
   flex-shrink: 0;
 }
