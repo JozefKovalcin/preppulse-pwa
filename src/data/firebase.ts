@@ -25,11 +25,18 @@ const runtime = globalThis as typeof globalThis & {
 const firebaseState =
   runtime.__leanBulkFirebaseState ?? (runtime.__leanBulkFirebaseState = {});
 
+const rawApiKey = import.meta.env.VITE_FIREBASE_API_KEY?.trim();
+const rawProjectId = import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim();
+
+export const isFirebaseConfigured = Boolean(rawApiKey && rawProjectId);
+
 const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID
+  apiKey: rawApiKey || "demo-api-key",
+  authDomain:
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim() ||
+    "demo-lean-bulk.firebaseapp.com",
+  projectId: rawProjectId || "demo-lean-bulk",
+  appId: import.meta.env.VITE_FIREBASE_APP_ID?.trim() || "demo-app-id"
 };
 
 const app =
