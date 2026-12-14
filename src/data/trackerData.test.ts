@@ -447,3 +447,48 @@ describe("cloud training day reads", () => {
     );
   });
 });
+
+describe("cloud PrepPilot mergeDailyEntries", () => {
+  beforeEach(() => {
+    firestore.batch.set.mockClear();
+    firestore.commit.mockReset();
+    firestore.commit.mockResolvedValue(undefined);
+  });
+
+  it("merges dailyEntries documents with { merge: true } so overlapping Tracker fields and topSets stay intact", async () => {
+    const { mergeDailyEntries } = await import("./trackerData");
+    await mergeDailyEntries(
+      "user-1",
+      [
+        {
+          date: "2026-11-24",
+          weightKg: 84.5,
+          calories: 2063,
+          proteinGrams: 210,
+          carbsGrams: 249,
+          fatGrams: 25.2,
+          updatedAtMs: 100
+        }
+      ],
+      { phase: "cut", calorieFloorKcal: 1450 }
+    );
+
+    expect(firestore.batch.set).toHaveBeenCalledWith(
+      "users/user-1/dailyEntries/2026-11-24",
+      expect.objectContaining({
+        date: "2026-11-24",
+        weightKg: 84.5,
+        calories: 2063
+      }),
+      { merge: true }
+    );
+    expect(firestore.batch.set).toHaveBeenCalledWith(
+      "users/user-1/profile/main",
+      expect.objectContaining({
+        phase: "cut",
+        calorieFloorKcal: 1450
+      }),
+      { merge: true }
+    );
+  });
+});

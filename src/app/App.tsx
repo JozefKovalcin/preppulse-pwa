@@ -41,6 +41,7 @@ export function App({ initialMode, now = new Date() }: AppProps) {
     () => initialMode ?? (localStorage.getItem(MODE_KEY) as Mode | null)
   );
   const [uid, setUid] = useState<string | null>(mode === "demo" ? "demo" : null);
+  const [userEmail, setUserEmail] = useState<string | null>(null);
   const [data, setData] = useState<TrackerDataSource | null>(() =>
     mode === "demo" ? createDemoTrackerData(localStorage) : null
   );
@@ -79,6 +80,7 @@ export function App({ initialMode, now = new Date() }: AppProps) {
         if (!cancelled) {
           const nextUid = user?.uid ?? null;
           setUid(nextUid);
+          setUserEmail(user?.email ?? null);
           setSnapshotState((current) =>
             current.ownerUid === nextUid
               ? current
@@ -128,6 +130,7 @@ export function App({ initialMode, now = new Date() }: AppProps) {
     localStorage.setItem(MODE_KEY, "demo");
     setMode("demo");
     setUid("demo");
+    setUserEmail(null);
     setSnapshotState({ ownerUid: "demo", snapshot: EMPTY_SNAPSHOT });
     setData(createDemoTrackerData(localStorage));
   };
@@ -159,6 +162,7 @@ export function App({ initialMode, now = new Date() }: AppProps) {
     localStorage.removeItem(MODE_KEY);
     setMode(null);
     setUid(null);
+    setUserEmail(null);
     setData(null);
     setSnapshotState({ ownerUid: null, snapshot: EMPTY_SNAPSHOT });
   };
@@ -235,6 +239,7 @@ export function App({ initialMode, now = new Date() }: AppProps) {
         snapshot={snapshot}
         data={data}
         uid={uid}
+        userEmail={userEmail}
         mode={mode}
         today={today}
         theme={theme}

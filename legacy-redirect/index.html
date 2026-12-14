@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="sk">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="refresh" content="0; url=https://preppulse-pwa.web.app/" />
+    <link rel="canonical" href="https://preppulse-pwa.web.app/" />
+    <title>Presmerovanie na PrepPulse…</title>
+    <script>
+      (function () {
+        var target =
+          "https://preppulse-pwa.web.app" +
+          window.location.pathname +
+          window.location.search +
+          window.location.hash;
+        if ("serviceWorker" in navigator) {
+          navigator.serviceWorker
+            .getRegistrations()
+            .then(function (regs) {
+              return Promise.all(
+                regs.map(function (r) {
+                  return r.unregister();
+                })
+              );
+            })
+            .finally(function () {
+              window.location.replace(target);
+            });
+        } else {
+          window.location.replace(target);
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <p>
+      Aplikácia sa presunula na
+      <a href="https://preppulse-pwa.web.app/">https://preppulse-pwa.web.app</a>.
+    </p>
+  </body>
+</html>

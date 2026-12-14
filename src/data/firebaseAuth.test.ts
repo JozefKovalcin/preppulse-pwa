@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const authMock = vi.hoisted(() => ({
   popup: vi.fn(),
-  redirect: vi.fn()
+  redirect: vi.fn(),
+  setCustomParameters: vi.fn()
 }));
 
 vi.mock("firebase/auth", () => ({
-  GoogleAuthProvider: vi.fn(),
+  GoogleAuthProvider: vi.fn(function () {
+    return { setCustomParameters: authMock.setCustomParameters };
+  }),
   onAuthStateChanged: vi.fn(),
   signInWithEmailAndPassword: vi.fn(),
   signInWithPopup: authMock.popup,
@@ -24,12 +27,16 @@ describe("Firebase authentication", () => {
   beforeEach(() => {
     authMock.popup.mockReset();
     authMock.redirect.mockReset();
+    authMock.setCustomParameters.mockReset();
     authMock.popup.mockResolvedValue(undefined);
   });
 
-  it("uses a popup for Google sign-in on every viewport", async () => {
+  it("uses a popup with account chooser prompt for Google sign-in on every viewport", async () => {
     await signInWithGoogle();
 
+    expect(authMock.setCustomParameters).toHaveBeenCalledWith({
+      prompt: "select_account"
+    });
     expect(authMock.popup).toHaveBeenCalledOnce();
     expect(authMock.redirect).not.toHaveBeenCalled();
   });

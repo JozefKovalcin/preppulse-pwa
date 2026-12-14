@@ -230,5 +230,26 @@ describe("ProfileScreen v3", () => {
     const showAllBtn = screen.getByRole("button", { name: /Zobraziť všetky záznamy/i });
     await user.click(showAllBtn);
     expect(screen.queryByRole("button", { name: /Zobraziť všetky záznamy/i })).not.toBeInTheDocument();
+
+    // Cloud mode displays signed-in Google account email to distinguish accounts
+    view.rerender(
+      <ToastProvider>
+        <ProfileScreen
+          snapshot={snapshot}
+          data={data}
+          uid="user-123"
+          userEmail="jozef@example.com"
+          mode="cloud"
+          today="2026-11-24"
+          theme="dark"
+          onThemeChange={() => {}}
+          onEditDay={() => {}}
+          onSignOut={() => {}}
+        />
+      </ToastProvider>
+    );
+    expect(
+      screen.getByText(/Synchronizované cez Google · jozef@example\.com/i)
+    ).toBeInTheDocument();
   });
 });

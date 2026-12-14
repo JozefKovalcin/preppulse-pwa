@@ -44,6 +44,7 @@ interface ProfileScreenProps {
   snapshot: TrackerSnapshot;
   data: TrackerDataSource;
   uid: string;
+  userEmail?: string | null;
   mode: Mode;
   today: LocalDate;
   theme: ThemePreference;
@@ -98,6 +99,7 @@ function ProfileScreenBody({
   snapshot,
   data,
   uid,
+  userEmail,
   mode,
   today,
   theme,
@@ -512,7 +514,11 @@ function ProfileScreenBody({
         <div>
           <h1>Profil &amp; Dáta</h1>
           <p className="screen-subtitle">
-            {mode === "demo" ? "Lokálny Offline režim" : "Synchronizované cez Google"}
+            {mode === "demo"
+              ? "Lokálny Offline režim"
+              : userEmail
+                ? `Synchronizované cez Google · ${userEmail}`
+                : "Synchronizované cez Google"}
           </p>
         </div>
         <SyncBadge />

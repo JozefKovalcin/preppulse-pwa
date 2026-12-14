@@ -55,10 +55,12 @@ pnpm test:rules  # testy Firestore bezpečnostných pravidiel (vyžaduje Firebas
 3. Nasaď pravidlá a hosting:
 
 ```bash
-pnpm exec firebase deploy --only firestore:rules
+npx -y firebase-tools@latest deploy --only firestore:rules --project tracker-26f7b
 pnpm build
-pnpm exec firebase deploy --only hosting
+npx -y firebase-tools@latest deploy --only hosting --project tracker-26f7b
 ```
+
+Produkčná URL: `https://preppulse-pwa.web.app` (pôvodná adresa `https://tracker-26f7b.web.app` sa automaticky presmeruje na novú URL).
 
 Všetky používateľské dokumenty sú izolované pod `users/{uid}` (`profile`, `dailyEntries`, `exercises`, `workoutTemplates`, `topSets`, `targetHistory`, `recommendations`).
 

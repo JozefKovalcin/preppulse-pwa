@@ -276,7 +276,14 @@ export function createDemoTrackerData(storage: Storage): TrackerDataSource {
     async mergeDailyEntries(_uid, entries, profilePatch) {
       const state = read();
       for (const entry of entries) {
-        upsert(state.dailyEntries, stripUndefinedDeep(entry), "date");
+        const existing = state.dailyEntries.find(
+          (item) => item.date === entry.date
+        );
+        upsert(
+          state.dailyEntries,
+          stripUndefinedDeep({ ...existing, ...entry }),
+          "date"
+        );
       }
       if (profilePatch && state.profile) {
         const merged = migrateLegacyProfile({

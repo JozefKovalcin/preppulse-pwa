@@ -785,7 +785,8 @@ export async function mergeDailyEntries(
     ops.push((batch) =>
       batch.set(
         doc(path(uid, "dailyEntries"), entry.date),
-        firestoreData({ ...entry, updatedAt: serverTimestamp() })
+        firestoreData({ ...entry, updatedAt: serverTimestamp() }),
+        { merge: true }
       )
     );
   }

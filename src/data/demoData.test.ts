@@ -188,4 +188,54 @@ describe("demo tracker data", () => {
       })
     ).resolves.toBeUndefined();
   });
+
+  it("preserves existing Tracker daily fields and topSets when merging PrepPilot weight/kcal", async () => {
+    const data = createDemoTrackerData(localStorage);
+    await data.seedIfNeeded("demo");
+
+    await data.saveDailyEntry("demo", {
+      date: "2026-11-24",
+      weightKg: 84.8,
+      updatedAtMs: 1
+    });
+    await data.saveTopSet("demo", {
+      id: "2026-11-24__rdl",
+      date: "2026-11-24",
+      exerciseId: "rdl",
+      weightKg: 140,
+      reps: 8,
+      rir: 1,
+      estimated1RmKg: 177.33,
+      updatedAtMs: 1
+    });
+
+    await data.mergeDailyEntries("demo", [
+      {
+        date: "2026-11-24",
+        calories: 2090,
+        proteinGrams: 210,
+        carbsGrams: 249,
+        fatGrams: 25.2,
+        updatedAtMs: 2
+      }
+    ]);
+
+    const exported = await data.exportAll("demo");
+    expect(exported.dailyEntries).toEqual([
+      expect.objectContaining({
+        date: "2026-11-24",
+        weightKg: 84.8,
+        calories: 2090,
+        proteinGrams: 210,
+        carbsGrams: 249,
+        fatGrams: 25.2
+      })
+    ]);
+    expect(exported.topSets).toEqual([
+      expect.objectContaining({
+        id: "2026-11-24__rdl",
+        weightKg: 140
+      })
+    ]);
+  });
 });
