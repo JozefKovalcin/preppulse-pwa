@@ -24,8 +24,8 @@ test("the mobile log drawer preserves draft entries and updates saved charts", a
 
   const chart = page.getByRole("img", { name: /graf hmotnosti/i });
   const jump = page.getByRole("button", { name: /Zapísať dnešný deň/i });
-  const calories = page.getByRole("heading", { name: /Denný príjem/i });
-  const drawer = page.getByRole("dialog", { name: "Rýchly večerný zápis" });
+  const calories = page.getByRole("heading", { name: "Denný cieľ" });
+  const drawer = page.getByRole("dialog", { name: "Večerný zápis" });
   for (const [width, height] of [[360, 800], [390, 844]]) {
     await page.setViewportSize({ width, height });
     await expect(chart).toBeVisible();

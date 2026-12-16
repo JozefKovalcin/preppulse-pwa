@@ -8,8 +8,6 @@ interface DailyIntakeCardProps {
   liveCarbs?: number;
   liveFat?: number;
   adaptiveTdee: CoachAdaptiveTdee | null;
-  proteinNote: string;
-  fatNote: string;
 }
 
 function formatAmount(value: number | undefined, maximumFractionDigits = 0) {
@@ -18,74 +16,112 @@ function formatAmount(value: number | undefined, maximumFractionDigits = 0) {
     : "—";
 }
 
-function SegmentedBar({ value, target, segments, markOverage = false }: {
+function ProgressBar({
+  value,
+  target,
+  markOverage = false
+}: {
   value?: number;
   target: number;
-  segments: number;
   markOverage?: boolean;
 }) {
-  const fraction = target > 0 && value !== undefined && Number.isFinite(value) ? value / target : 0;
-  const filled = Math.round(Math.min(1, Math.max(0, fraction)) * segments);
+  const fraction =
+    target > 0 && value !== undefined && Number.isFinite(value)
+      ? value / target
+      : 0;
+  const widthPct = Math.min(100, Math.max(0, fraction * 100));
+  const isOver = markOverage && fraction > 1;
+
   return (
-    <div className="intake-segments" aria-hidden="true">
-      {Array.from({ length: segments }, (_, index) => (
-        <span key={index} data-fill={markOverage && fraction > 1 && index >= segments - 3
-          ? "over"
-          : index < filled ? "filled" : undefined} />
-      ))}
+    <div className="intake-bar-track" aria-hidden="true">
+      <span
+        className={`intake-bar-fill${isOver ? " is-over" : ""}`}
+        style={{ width: `${widthPct}%` }}
+      />
     </div>
   );
 }
 
 export function DailyIntakeCard({
-  targets, liveCalories, liveProtein, liveCarbs, liveFat, adaptiveTdee, proteinNote, fatNote
+  targets,
+  liveCalories,
+  liveProtein,
+  liveCarbs,
+  liveFat,
+  adaptiveTdee
 }: DailyIntakeCardProps) {
-  const percentage = liveCalories !== undefined && targets.calories > 0
-    ? Math.max(0, Math.round(liveCalories / targets.calories * 100))
-    : undefined;
-  const remaining = liveCalories === undefined
-    ? undefined
-    : Math.round(targets.calories) - Math.round(liveCalories);
+  const percentage =
+    liveCalories !== undefined && targets.calories > 0
+      ? Math.max(0, Math.round((liveCalories / targets.calories) * 100))
+      : undefined;
+  const remaining =
+    liveCalories === undefined
+      ? undefined
+      : Math.round(targets.calories) - Math.round(liveCalories);
   const over = remaining !== undefined && remaining < 0;
   const macros = [
-    ["p", "Proteín", liveProtein, targets.proteinGrams, proteinNote],
-    ["c", "Sacharidy", liveCarbs, targets.carbsGrams, "Výkon v tréningu"],
-    ["f", "Tuky", liveFat, targets.fatGrams, fatNote]
+    ["p", "Proteín", liveProtein, targets.proteinGrams],
+    ["c", "Sacharidy", liveCarbs, targets.carbsGrams],
+    ["f", "Tuky", liveFat, targets.fatGrams]
   ] as const;
 
   return (
-    <section className="intake-card" aria-label="Denný kalorický a makro cieľ">
-      <div className="intake-top">
-        <div className="intake-energy">
-          <div className="intake-heading">
-            <h2 className="protocol-label">Denný príjem <span className="intake-mode">Fixný cieľ</span></h2>
-            <strong className={over ? "intake-over" : ""} data-testid="daily-intake-percent">
-              {percentage === undefined ? "—" : `${percentage}%`}
-            </strong>
-          </div>
-          <div className="intake-total">
-            <strong>{formatAmount(liveCalories)}</strong>
-            <span>/ {formatAmount(targets.calories)} kcal</span>
-          </div>
-          <SegmentedBar value={liveCalories} target={targets.calories} segments={30} markOverage />
+    <section
+      className="today-block intake-card"
+      aria-label="Denný kalorický a makro cieľ"
+    >
+      <div className="intake-heading">
+        <div className="intake-title-row">
+          <h2>Denný cieľ</h2>
+          <span className="intake-mode">Fixný cieľ</span>
         </div>
-        <dl className="intake-telemetry">
-          <div>
-            <dt className="protocol-label">Adaptívne TDEE</dt>
-            <dd>{adaptiveTdee ? `≈ ${formatAmount(adaptiveTdee.kcal)} kcal` : "—"}</dd>
-          </div>
-          <div className={over ? "intake-over" : ""}>
-            <dt className="protocol-label">{over ? "Prekročené o" : "Zostáva dnes"}</dt>
-            <dd>{remaining === undefined ? "—" : `${formatAmount(Math.abs(remaining))} kcal`}</dd>
-          </div>
-        </dl>
+        <strong
+          className={`intake-percent mono${over ? " intake-over" : ""}`}
+          data-testid="daily-intake-percent"
+        >
+          {percentage === undefined ? "—" : `${percentage}%`}
+        </strong>
       </div>
+
+      <div className="intake-energy">
+        <div className="intake-total">
+          <strong className="mono">{formatAmount(liveCalories)}</strong>
+          <span>
+            / <span className="mono">{formatAmount(targets.calories)}</span> kcal
+          </span>
+        </div>
+        <ProgressBar
+          value={liveCalories}
+          target={targets.calories}
+          markOverage
+        />
+      </div>
+
+      <dl className="intake-telemetry">
+        <div>
+          <dt>Adaptívne TDEE</dt>
+          <dd className="mono">
+            {adaptiveTdee ? `≈ ${formatAmount(adaptiveTdee.kcal)} kcal` : "—"}
+          </dd>
+        </div>
+        <div className={over ? "intake-over" : ""}>
+          <dt>{over ? "Prekročené o" : "Zostáva dnes"}</dt>
+          <dd className="mono">
+            {remaining === undefined
+              ? "—"
+              : `${formatAmount(Math.abs(remaining))} kcal`}
+          </dd>
+        </div>
+      </dl>
+
       <ul className="intake-ledger" aria-label="Makrá">
-        {macros.map(([key, label, value, target, note]) => (
+        {macros.map(([key, label, value, target]) => (
           <li key={key} className={`intake-macro intake-macro-${key}`}>
-            <div><strong>{label}</strong><small>{note}</small></div>
-            <SegmentedBar value={value} target={target} segments={20} />
-            <span>{formatAmount(value, 1)} / {formatAmount(target)} g</span>
+            <span className="intake-macro-label">{label}</span>
+            <ProgressBar value={value} target={target} />
+            <span className="intake-macro-value mono">
+              {formatAmount(value, 1)} / {formatAmount(target)} g
+            </span>
           </li>
         ))}
       </ul>

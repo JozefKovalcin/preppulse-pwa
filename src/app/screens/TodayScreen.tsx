@@ -10,7 +10,6 @@ import {
 } from "../../domain/date";
 import { summarizePhasePerformance } from "../../domain/performance";
 import {
-  recommendedMacroRanges,
   resolveDailyEntryCalories,
   resolveTargetRateRange
 } from "../../domain/phasePresets";
@@ -64,15 +63,12 @@ function parseOptionalInput(raw: string): number | undefined {
   return Number.isFinite(num) ? num : Number.NaN;
 }
 
-function formatRangeSubtitle(minPct: number, maxPct: number): string {
-  const fmtVal = (v: number) => {
-    const sign = v < 0 ? "−" : v > 0 ? "+" : "";
-    return `${sign}${Math.abs(v).toLocaleString("sk-SK", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    })}`;
-  };
-  return `${fmtVal(minPct)} až ${fmtVal(maxPct)} %/týž.`;
+function formatSignedPct(v: number): string {
+  const sign = v < 0 ? "−" : v > 0 ? "+" : "";
+  return `${sign}${Math.abs(v).toLocaleString("sk-SK", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
 }
 
 export function TodayScreen(props: TodayScreenProps) {
@@ -240,9 +236,6 @@ function TodayScreenBody({
   );
 
   const activeTargets = dailyTargetForDate(snapshot, date);
-  const macroRanges = recommendedMacroRanges(
-    profile, coachEval.avgWeight7Kg ?? profile.startingWeightKg, activeTargets.calories
-  );
   const liveProtein = parseOptionalInput(pText);
   const liveCarbs = parseOptionalInput(cText);
   const liveFat = parseOptionalInput(fText);
@@ -314,16 +307,16 @@ function TodayScreenBody({
   };
 
   const logForm = (
-      <form
-        className="evening-form-card"
-        onSubmit={(e) => void handleSave(e)}
-        noValidate
-      >
-        <div className="form-card-head">
-          <div>
-            <span className="protocol-label">Manuálny vstup</span>
-            <h2 id="today-log-title">{isToday ? "Rýchly večerný zápis" : "Upraviť záznam"}</h2>
-          </div>
+    <form
+      className="today-block evening-form-card"
+      onSubmit={(e) => void handleSave(e)}
+      noValidate
+    >
+      <div className="form-card-head">
+        <h2 id="today-log-title">
+          {isToday ? "Večerný zápis" : "Upraviť záznam"}
+        </h2>
+        <div className="form-card-actions">
           <button
             type="button"
             className="secondary"
@@ -332,152 +325,161 @@ function TodayScreenBody({
             ↺ Včerajšok
           </button>
           {useDrawer && (
-            <button type="button" className="secondary log-close" aria-label="Zavrieť zápis"
-              onClick={() => logDrawer.current?.close()}>
+            <button
+              type="button"
+              className="secondary log-close"
+              aria-label="Zavrieť zápis"
+              onClick={() => logDrawer.current?.close()}
+            >
               ×
             </button>
           )}
         </div>
+      </div>
 
-        <div className="today-date-row">
-          <label htmlFor="today-date-picker" style={{ display: "flex", alignItems: "center", gap: 8, margin: 0 }}>
-            <span>Dátum:</span>
-            <input
-              id="today-date-picker"
-              aria-label="Dátum záznamu"
-              type="date"
-              value={date}
-              max={today}
-              onChange={(e) => {
-                if (isLocalDate(e.target.value) && e.target.value <= today) {
-                  setDate(e.target.value);
-                }
-              }}
-              style={{ width: "auto", padding: "6px 10px" }}
-            />
-          </label>
-          {!isToday && (
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => setDate(today)}
-            >
-              Späť na dnešok ({formatDisplayDate(today)})
-            </button>
-          )}
-        </div>
-
-        <div className="grid-2">
-          <div style={{ display: "grid", gap: 6 }}>
-            <label htmlFor="in-weight">Ranná váha</label>
-            <div className="unit-input-wrap">
-              <input
-                id="in-weight"
-                name="weightKg"
-                type="number"
-                step="0.1"
-                min="25"
-                max="400"
-                placeholder="84.5"
-                value={weightText}
-                onChange={(e) => setWeightText(e.target.value)}
-              />
-              <span className="unit-suffix" aria-hidden="true">kg</span>
-            </div>
-          </div>
-
-          <div style={{ display: "grid", gap: 6 }}>
-            <label htmlFor="in-kcal">Kalórie spolu</label>
-            <div className="unit-input-wrap">
-              <input
-                id="in-kcal"
-                name="calories"
-                type="number"
-                step="10"
-                min="400"
-                max="10000"
-                placeholder={String(activeTargets.calories)}
-                value={kcalText}
-                onChange={(e) => {
-                  setKcalText(e.target.value);
-                  setKcalAutoCalculated(false);
-                }}
-              />
-              <span className="unit-suffix" aria-hidden="true">kcal</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="grid-3">
-          <div style={{ display: "grid", gap: 6 }}>
-            <label htmlFor="in-p" className="label-p">Proteín</label>
-            <div className="unit-input-wrap">
-              <input
-                id="in-p"
-                name="proteinGrams"
-                type="number"
-                step="1"
-                min="0"
-                max="1000"
-                placeholder={String(activeTargets.proteinGrams)}
-                value={pText}
-                onChange={(e) => updateMacroAndAutoKcal("p", e.target.value)}
-              />
-              <span className="unit-suffix" aria-hidden="true">g</span>
-            </div>
-          </div>
-
-          <div style={{ display: "grid", gap: 6 }}>
-            <label htmlFor="in-c" className="label-c">Sacharidy</label>
-            <div className="unit-input-wrap">
-              <input
-                id="in-c"
-                name="carbsGrams"
-                type="number"
-                step="1"
-                min="0"
-                max="1500"
-                placeholder={String(Math.round(activeTargets.carbsGrams))}
-                value={cText}
-                onChange={(e) => updateMacroAndAutoKcal("c", e.target.value)}
-              />
-              <span className="unit-suffix" aria-hidden="true">g</span>
-            </div>
-          </div>
-
-          <div style={{ display: "grid", gap: 6 }}>
-            <label htmlFor="in-f" className="label-f">Tuky</label>
-            <div className="unit-input-wrap">
-              <input
-                id="in-f"
-                name="fatGrams"
-                type="number"
-                step="0.5"
-                min="0"
-                max="500"
-                placeholder={String(activeTargets.fatGrams)}
-                value={fText}
-                onChange={(e) => updateMacroAndAutoKcal("f", e.target.value)}
-              />
-              <span className="unit-suffix" aria-hidden="true">g</span>
-            </div>
-          </div>
-        </div>
-
-        {useDrawer && drawerNotice && <p className="log-notice" role="status">{drawerNotice}</p>}
-
-        {errors.length > 0 && (
-          <div className="error" role="alert">
-            {errors.map((item) => (
-              <div key={item}>{item}</div>
-            ))}
-          </div>
+      <div className="today-date-row">
+        <label htmlFor="today-date-picker" className="today-date-label">
+          <span>Dátum</span>
+          <input
+            id="today-date-picker"
+            aria-label="Dátum záznamu"
+            type="date"
+            className="mono"
+            value={date}
+            max={today}
+            onChange={(e) => {
+              if (isLocalDate(e.target.value) && e.target.value <= today) {
+                setDate(e.target.value);
+              }
+            }}
+          />
+        </label>
+        {!isToday && (
+          <button
+            type="button"
+            className="text-button"
+            onClick={() => setDate(today)}
+          >
+            Späť na dnešok ({formatDisplayDate(today)})
+          </button>
         )}
+      </div>
 
-        <button className="primary" type="submit" disabled={saving}>
-          {saving ? "Ukladám…" : isToday ? "Uložiť dnešný záznam" : "Uložiť záznam"}
-        </button>
-      </form>
+      <div className="grid-2">
+        <div className="today-field">
+          <label htmlFor="in-weight">Ranná váha</label>
+          <div className="unit-input-wrap">
+            <input
+              id="in-weight"
+              name="weightKg"
+              type="number"
+              step="0.1"
+              min="25"
+              max="400"
+              placeholder="84.5"
+              value={weightText}
+              onChange={(e) => setWeightText(e.target.value)}
+            />
+            <span className="unit-suffix" aria-hidden="true">kg</span>
+          </div>
+        </div>
+
+        <div className="today-field">
+          <label htmlFor="in-kcal">Kalórie spolu</label>
+          <div className="unit-input-wrap">
+            <input
+              id="in-kcal"
+              name="calories"
+              type="number"
+              step="10"
+              min="400"
+              max="10000"
+              placeholder={String(activeTargets.calories)}
+              value={kcalText}
+              onChange={(e) => {
+                setKcalText(e.target.value);
+                setKcalAutoCalculated(false);
+              }}
+            />
+            <span className="unit-suffix" aria-hidden="true">kcal</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid-3">
+        <div className="today-field">
+          <label htmlFor="in-p">Proteín</label>
+          <div className="unit-input-wrap">
+            <input
+              id="in-p"
+              name="proteinGrams"
+              type="number"
+              step="1"
+              min="0"
+              max="1000"
+              placeholder={String(activeTargets.proteinGrams)}
+              value={pText}
+              onChange={(e) => updateMacroAndAutoKcal("p", e.target.value)}
+            />
+            <span className="unit-suffix" aria-hidden="true">g</span>
+          </div>
+        </div>
+
+        <div className="today-field">
+          <label htmlFor="in-c">Sacharidy</label>
+          <div className="unit-input-wrap">
+            <input
+              id="in-c"
+              name="carbsGrams"
+              type="number"
+              step="1"
+              min="0"
+              max="1500"
+              placeholder={String(Math.round(activeTargets.carbsGrams))}
+              value={cText}
+              onChange={(e) => updateMacroAndAutoKcal("c", e.target.value)}
+            />
+            <span className="unit-suffix" aria-hidden="true">g</span>
+          </div>
+        </div>
+
+        <div className="today-field">
+          <label htmlFor="in-f">Tuky</label>
+          <div className="unit-input-wrap">
+            <input
+              id="in-f"
+              name="fatGrams"
+              type="number"
+              step="0.5"
+              min="0"
+              max="500"
+              placeholder={String(activeTargets.fatGrams)}
+              value={fText}
+              onChange={(e) => updateMacroAndAutoKcal("f", e.target.value)}
+            />
+            <span className="unit-suffix" aria-hidden="true">g</span>
+          </div>
+        </div>
+      </div>
+
+      {useDrawer && drawerNotice && (
+        <p className="log-notice" role="status">
+          {drawerNotice}
+        </p>
+      )}
+
+      {errors.length > 0 && (
+        <div className="error" role="alert">
+          {errors.map((item) => (
+            <div key={item}>{item}</div>
+          ))}
+        </div>
+      )}
+
+      <button className="primary" type="submit" disabled={saving}>
+        {saving ? "Ukladám…" : isToday ? "Uložiť dnešný záznam" : "Uložiť záznam"}
+      </button>
+    </form>
   );
 
   const logDate = fromLocalDate(date);
@@ -485,15 +487,14 @@ function TodayScreenBody({
     <div className="screen today-screen">
       <header className="today-masthead">
         <div>
-          <p className="protocol-label">
-            <strong>PrepPulse</strong> <span aria-hidden="true">//</span> Vedecký protokol{" "}
-            <span aria-hidden="true">//</span> {phaseTitle} ({formatRangeSubtitle(minRate, maxRate)})
-          </p>
           <h1>
             {!isToday && "Záznam · "}
-            {format(logDate, "EEEE, d. MMMM", { locale: sk })}
-            {" "}<em>{format(logDate, "yyyy")}</em>
+            {format(logDate, "EEEE, d. MMMM yyyy", { locale: sk })}
           </h1>
+          <p className="today-phase-sub">
+            {phaseTitle} (<span className="mono">{formatSignedPct(minRate)}</span>{" "}
+            až <span className="mono">{formatSignedPct(maxRate)} %</span> / týž.)
+          </p>
         </div>
         <SyncBadge />
       </header>
@@ -509,33 +510,50 @@ function TodayScreenBody({
               liveCarbs={liveCarbs}
               liveFat={liveFat}
               adaptiveTdee={coachEval.adaptiveTdee}
-              proteinNote={macroRanges.proteinBasisLabel}
-              fatNote={macroRanges.fatBasisLabel}
             />
             {coachEval.tone !== "red" && coachCard}
-            <LineChart title="Trend hmotnosti" subtitle="Posledných 14 dní" ariaLabel="Graf hmotnosti"
-              unit=" kg" compact secondaryLabel="Priemer z max. 7 vážení" {...weightTrend} />
+            <LineChart
+              title="Trend hmotnosti"
+              subtitle="Posledných 14 dní"
+              ariaLabel="Graf hmotnosti"
+              unit=" kg"
+              compact
+              secondaryLabel="Priemer z max. 7 vážení"
+              {...weightTrend}
+            />
           </div>
         )}
         {useDrawer ? (
           <>
             <div className="today-log-trigger">
-              <button type="button" className="primary" aria-haspopup="dialog"
+              <button
+                type="button"
+                className="primary"
+                aria-haspopup="dialog"
                 onClick={() => {
                   setDrawerNotice("");
                   logDrawer.current?.showModal();
-                }}>
+                }}
+              >
                 + Zapísať dnešný deň
               </button>
             </div>
-            <dialog className="today-log-drawer" ref={logDrawer} aria-labelledby="today-log-title"
+            <dialog
+              className="today-log-drawer"
+              ref={logDrawer}
+              aria-labelledby="today-log-title"
               onClick={(event) => {
-                if (event.target === event.currentTarget) logDrawer.current?.close();
-              }}>
+                if (event.target === event.currentTarget) {
+                  logDrawer.current?.close();
+                }
+              }}
+            >
               {logForm}
             </dialog>
           </>
-        ) : logForm}
+        ) : (
+          logForm
+        )}
       </div>
     </div>
   );

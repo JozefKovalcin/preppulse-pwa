@@ -25,15 +25,35 @@ interface PhaseCoachCardProps {
   uid: string;
 }
 
-function formatSignedRate(rate: number | null): string {
-  if (rate === null || !Number.isFinite(rate)) return "— % / týž.";
+function formatSignedRateNumber(rate: number | null): string {
+  if (rate === null || !Number.isFinite(rate)) return "—";
   const rounded = Math.round(rate * 100) / 100;
   const sign = rounded < 0 ? "−" : rounded > 0 ? "+" : "";
   const formatted = Math.abs(rounded).toLocaleString("sk-SK", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2
   });
-  return `${sign}${formatted} % / týž.`;
+  return `${sign}${formatted} %`;
+}
+
+function formatSentenceCaseStatus(statusLabel: string): string {
+  const trimmed = statusLabel.trim();
+  if (!trimmed) return "";
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
+}
+
+function summarizeCoachReason(evaluation: CoachEvaluation): string {
+  if (evaluation.statusLabel === "KONTROLA REGENERÁCIE") {
+    return "Potvrď týždennú regeneráciu pred prípadným znížením kalórií.";
+  }
+  if (evaluation.statusLabel === "NEDOSTATOK DÁT") {
+    return "Doplň aspoň 4 váženia a 5 záznamov kalórií týždenne počas posledných 2 týždňov.";
+  }
+  const withoutParens = evaluation.reason.replace(/\s*\([^)]*\)/g, "").trim();
+  const [firstSentence] = withoutParens.split(
+    /(?<=[.!?])\s+(?=[A-ZÁÄČĎÉÍĹĽŇÓÔŔŠŤÚÝŽ0-9])/
+  );
+  return (firstSentence ?? withoutParens).trim() || evaluation.title;
 }
 
 export function PhaseCoachCard({
@@ -158,29 +178,35 @@ export function PhaseCoachCard({
 
   return (
     <section
-      className="card-glass coach-card"
+      className="today-block coach-card"
       data-tone={evaluation.tone}
       aria-label="Vedecký kalorický kouč"
     >
       <div className="coach-head">
-        <div>
-          <p className="protocol-label">Vedecký kouč // {evaluation.statusLabel}</p>
-          <h2>{evaluation.title}</h2>
+        <div className="coach-title-group">
+          <h2>Vedecký kouč</h2>
+          <span className="coach-status-badge">
+            {formatSentenceCaseStatus(evaluation.statusLabel)}
+          </span>
         </div>
         <span className="coach-rate-pill">
-          {formatSignedRate(evaluation.primaryRatePctPerWeek)}
+          <span className="mono">
+            {formatSignedRateNumber(evaluation.primaryRatePctPerWeek)}
+          </span>{" "}
+          <span className="coach-rate-unit">/ týž.</span>
         </span>
       </div>
 
       <div className="pace-scale-wrap">
         <div className="pace-scale-track" aria-hidden="true">
-          {Array.from({ length: 25 }, (_, index) => <span className="pace-tick" key={index} />)}
           <div className="pace-scale-zone" />
-          {evaluation.primaryRatePctPerWeek !== null && <div
-            className="pace-scale-marker"
-            style={{ left: `${evaluation.paceMarkerPercent}%` }}
-            aria-hidden="true"
-          />}
+          {evaluation.primaryRatePctPerWeek !== null && (
+            <div
+              className="pace-scale-marker"
+              style={{ left: `${evaluation.paceMarkerPercent}%` }}
+              aria-hidden="true"
+            />
+          )}
         </div>
         <div className="pace-scale-labels">
           <span>Pomaly</span>
@@ -189,7 +215,7 @@ export function PhaseCoachCard({
         </div>
       </div>
 
-      <p className="coach-reason">{evaluation.reason}</p>
+      <p className="coach-reason">{summarizeCoachReason(evaluation)}</p>
 
       {canAct && evaluation.suggestedTargets && (
         <div className="coach-action-row">
@@ -199,7 +225,11 @@ export function PhaseCoachCard({
             disabled={busy}
             onClick={() => void applyDecision(true)}
           >
-            Upraviť cieľ na {evaluation.suggestedTargets.calories.toLocaleString("sk-SK")} kcal
+            Upraviť cieľ na{" "}
+            <span className="mono">
+              {evaluation.suggestedTargets.calories.toLocaleString("sk-SK")}
+            </span>{" "}
+            kcal
           </button>
           <button
             type="button"
@@ -213,10 +243,12 @@ export function PhaseCoachCard({
       )}
 
       <div className="coach-recovery-bar">
-        <span className="protocol-label">
-          Týždenná regenerácia
-        </span>
-        <div className="segmented-group" role="group" aria-label="Týždenná regenerácia">
+        <span className="coach-recovery-label">Týždenná regenerácia</span>
+        <div
+          className="segmented-group"
+          role="group"
+          aria-label="Týždenná regenerácia"
+        >
           <button
             type="button"
             disabled={busy}

@@ -4,9 +4,9 @@ Visual system reference for **PrepPulse** (`schemaVersion: 3`). This document de
 
 ## Aesthetic direction & surfaces
 
-The **Dnes** dashboard uses a light paper palette. The canvas is `#F3EFE6`, instrument surfaces are `#FAF8F4`, recessed cells are `#EAE5DB` and rules are `#D4CEC2`. Ink is `#141413` with `#636059` for secondary text. Signal orange `#C83E14` marks the pace needle, calorie overage and protein. Forest `#1A5E42` marks calorie intake, cobalt `#1D4E89` marks carbohydrates and ochre `#9A630A` marks fats.
+The **Dnes** dashboard uses an airy warm light palette. The page canvas is `#F2EFE9`, separated section blocks (`Denný cieľ`, `Vedecký kouč`, `Trend hmotnosti`, `Večerný zápis`) use pure white `#FFFFFF` with soft `#E2DDD4` borders, `6px` radius, `24px` padding, and `24px` gaps. Form inputs use recessed `#F7F5F0` surfaces (`#FFFFFF` and `#111110` border on focus), while smooth progress tracks use `#ECE8E0`. Primary headings and numbers use `#111110`, value labels use `#4A4843`, and secondary captions use `#9A958C`. Forest `#1A5E42` marks calorie intake and the optimal pace zone, signal `#C83E14` marks calorie overage and protein, cobalt `#1D4E89` marks carbohydrates, and ochre `#9A630A` marks fats.
 
-On Dnes, Instrument Serif sets the date, Space Grotesk sets the UI and JetBrains Mono sets telemetry and numbers. Square borders separate the instrument, ledger and entry form. Calorie and macro bars use 30 and 20 segments respectively. The coach scale uses 25 ticks, the current rate and a labelled target band.
+On Dnes, Space Grotesk sets all headings, labels, buttons, and copy in natural sentence case (never uppercase or monospace labels), while JetBrains Mono (`tabular-nums`) is reserved strictly for numbers. Calorie and macro bars use smooth `8px` solid fills, and the coach pace scale uses a single clean `6px` track with a centered optimal band and a single `#111110` indicator.
 
 Other screens use the dual-theme **Obsidian Glass + Clean Light** token system in `src/app/styles.css`:
 

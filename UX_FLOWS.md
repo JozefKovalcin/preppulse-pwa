@@ -18,7 +18,7 @@ Primary fields (5 inputs only + date selector):
 UX requirements:
 
 * Show the last 14 days of saved weigh-ins on Dnes. Label the date of the latest measurement and show the weight change in kg separately from the weekly pace.
-* Display live calories and P/S/T totals with segmented bars against `dailyTargets`, plus rolling Adaptive TDEE when enough data exists. The weight chart updates after a successful save.
+* Display live calories and P/S/T totals with smooth progress bars against `dailyTargets`, plus rolling Adaptive TDEE when enough data exists. The weight chart updates after a successful save.
 * Show the instrument panel and five-field form side by side from 768 px. On mobile, **Zapísať dnešný deň** opens the same form in a bottom dialog. The close button and Escape return to the dashboard with the draft intact. Opening a historical entry from Denník displays its form directly.
 * Typing P/S/T auto-calculates `Kalórie spolu = round(P*4 + S*4 + T*9)` while still allowing manual calorie override or logging calories without macros.
 * Provide 1-click `↺ Včerajšok` to pre-fill yesterday's intake.

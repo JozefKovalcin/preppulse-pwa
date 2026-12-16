@@ -4,7 +4,7 @@ test("long workouts stay centered and all controls are reachable", async ({ page
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await page.getByRole("button", { name: /Pokračovať lokálne/ }).click();
-  await expect(page.getByRole("heading", { name: "Denný príjem Fixný cieľ" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Denný cieľ" })).toBeVisible();
   await page.evaluate(() => {
     const key = "lean-bulk-tracker-demo-v1";
     const snapshot = JSON.parse(localStorage.getItem(key)!);
