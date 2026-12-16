@@ -1,5 +1,5 @@
 import { Dumbbell, Home, TrendingUp, User } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { toLocalDate } from "../domain/date";
 import { createDemoTrackerData } from "../data/demoData";
 import { signInWithGoogle } from "../data/firebaseAuth";
@@ -59,6 +59,10 @@ export function App({ initialMode, now = new Date() }: AppProps) {
   const snapshot =
     snapshotState.ownerUid === uid ? snapshotState.snapshot : EMPTY_SNAPSHOT;
   const activePhase = snapshot.profile?.phase ?? "cut";
+
+  useLayoutEffect(() => {
+    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+  }, [screen]);
 
   useEffect(() => {
     applyThemeAndPhase(theme, activePhase);

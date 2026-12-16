@@ -36,7 +36,7 @@ test("PrepPulse v3 end-to-end flow: Offline entry -> Dnes 5-field log -> Trénin
 
   // 1. Enter Offline mode
   await page.getByRole("button", { name: /Pokračovať lokálne \(Offline\)/i }).click();
-  await expect(page.getByRole("heading", { name: /Dnes ·/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /24\. novembra 2026/i })).toBeVisible();
 
   // 2. Log 5-field evening summary on Dnes (macros auto-compute kcal)
   await page.getByLabel(/Ranná váha/i).fill("84.5");
@@ -71,13 +71,19 @@ test("PrepPulse v3 end-to-end flow: Offline entry -> Dnes 5-field log -> Trénin
   await swapDialog.getByRole("button", { name: /^Vybrať$/i }).first().click();
   await expect(page.getByRole("heading", { name: /Lat pulldown/i })).toBeVisible();
 
-  // 4. Verify Progres KPIs, empty-state with 1 measurement, and scientific bands
+  // 4. Verify the separate bodyweight and strength views.
   await page.getByRole("button", { name: "Progres" }).first().click();
   await expect(page.getByText(/14d regresia/i)).toBeVisible();
   await expect(page.getByText(/7v7 priemer/i)).toBeVisible();
-  await expect(page.getByText(/Relat\. sila/i)).toBeVisible();
-  await expect(page.getByText(/Trend hmotnosti/i)).toBeVisible();
-  await expect(page.getByText(/Vedecké pásma tempa/i)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Trend hmotnosti" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Cvik pre graf sily" })).toHaveCount(0);
+  await page.getByText(/Vedecké pásma tempa/i).click();
+  await expect(page.getByText("Cut · Ochrana svalov", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "14 dní" }).click();
+  await page.getByRole("button", { name: "Výkon" }).click();
+  await expect(page.getByRole("button", { name: "14 dní", pressed: true })).toBeVisible();
+  await expect(page.getByText("Relatívna sila vo fáze")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Trend hmotnosti" })).toHaveCount(0);
 
   // 5. Import PrepPilot CSV on Profil, verify Progres chart renders 3 points, and export JSON
   await page.getByRole("button", { name: "Profil" }).first().click();
@@ -108,6 +114,18 @@ test("PrepPulse v3 end-to-end flow: Offline entry -> Dnes 5-field log -> Trénin
 
   await page.getByRole("button", { name: "Progres" }).first().click();
   await expect(page.getByRole("img", { name: "Graf hmotnosti" })).toBeVisible();
+
+  await page.emulateMedia({ media: "print" });
+  await expect(page.getByRole("navigation", { name: "Hlavná navigácia" })).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "Spodná navigácia" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Hmotnosť a výživa" })).toBeVisible();
+  await test.info().attach("progres-hmotnost-a-vyziva-a4", {
+    body: await page.pdf({
+      format: "A4",
+      printBackground: false
+    }),
+    contentType: "application/pdf"
+  });
 });
 
 test("mobile 390px viewport keeps touch targets >= 44px and prevents horizontal overflow", async ({
@@ -119,6 +137,7 @@ test("mobile 390px viewport keeps touch targets >= 44px and prevents horizontal 
   await page.goto("/");
   await page.getByRole("button", { name: /Pokračovať lokálne \(Offline\)/i }).click();
 
+  await page.getByRole("button", { name: /Zapísať dnešný deň/i }).click();
   const saveBtn = page.getByRole("button", { name: /Uložiť dnešný záznam/i });
   await expect(saveBtn).toBeVisible();
   const saveBox = await saveBtn.boundingBox();
@@ -127,6 +146,7 @@ test("mobile 390px viewport keeps touch targets >= 44px and prevents horizontal 
     await page.evaluate(() => document.documentElement.scrollWidth)
   ).toBeLessThanOrEqual(390);
 
+  await page.getByRole("button", { name: "Zavrieť zápis" }).click();
   await page.getByRole("button", { name: "Tréning" }).last().click();
   const setCheckBtn = page.getByRole("button", {
     name: /Dokončiť sériu 1/i

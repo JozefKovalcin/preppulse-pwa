@@ -6,6 +6,7 @@ import type { TrackerSnapshot } from "../data/trackerData";
 import {
   buildRecommendationDataSummary,
   buildMovingAverageSeries,
+  buildWeightTrend,
   describeTrainingFeedback,
   previousBestTopSets,
   summarizeTrend
@@ -129,6 +130,22 @@ describe("app insights", () => {
     ], 7);
 
     expect(series.at(-1)).toEqual({ date: "2026-06-26", value: 84 });
+  });
+
+  it("uses the same prior weigh-ins in both 14-day and 90-day charts", () => {
+    const entries: DailyEntry[] = [
+      { date: "2026-06-02", weightKg: 80, updatedAtMs: 1 },
+      { date: "2026-06-19", weightKg: 83, updatedAtMs: 2 },
+      { date: "2026-06-26", weightKg: 86, updatedAtMs: 3 },
+      { date: "2026-07-01", weightKg: 99, updatedAtMs: 4 }
+    ];
+    const recent = buildWeightTrend(entries, "2026-06-30", 14);
+    const longer = buildWeightTrend(entries, "2026-06-30", 90);
+
+    expect(recent.points.map(({ date }) => date)).toEqual(["2026-06-19", "2026-06-26"]);
+    expect(recent.secondaryPoints.map(({ value }) => value)).toEqual([81.5, 83]);
+    expect(longer.secondaryPoints.slice(-2)).toEqual(recent.secondaryPoints);
+    expect(buildWeightTrend(entries, "2026-06-01", "all")).toEqual({ points: [], secondaryPoints: [] });
   });
 
   it("labels PR, neutral, and negative training feedback", () => {

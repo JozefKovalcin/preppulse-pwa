@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createDemoTrackerData } from "../src/data/demoData";
@@ -30,7 +30,7 @@ function seedTwoWeeksCutEntries(): DailyEntry[] {
 describe("ProgressScreen v3", () => {
   beforeEach(() => localStorage.clear());
 
-  it("renders 3 Bento KPIs (14d regresia, 7v7 priemer, Relat. sila), interactive weight & strength charts, and scientific bands", async () => {
+  it("separates nutrition and strength, preserving the range and manually selected exercise", async () => {
     const user = userEvent.setup();
     const data = createDemoTrackerData(localStorage);
     await data.seedIfNeeded("demo");
@@ -67,21 +67,65 @@ describe("ProgressScreen v3", () => {
 
     expect(screen.getByText(/14d regresia/i)).toBeInTheDocument();
     expect(screen.getByText(/7v7 priemer/i)).toBeInTheDocument();
-    expect(screen.getByText(/Relat\. sila/i)).toBeInTheDocument();
-    // Semantic paired text label for relative strength in Cut (+0.94% >= -1.0% -> Sila udržaná)
-    expect(screen.getAllByText(/Sila udržaná/i).length).toBeGreaterThan(0);
-    // Calorie chart formats clean integers without .0
+    expect(screen.queryByText("Relatívna sila vo fáze")).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
     expect(screen.getByText(/2100 → 2100 kcal/i)).toBeInTheDocument();
     expect(screen.queryByText(/2100\.0/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Vedecké pásma tempa/i)).toBeInTheDocument();
 
-    // Switch range to 30 dní and select a chart point
-    await user.click(screen.getByRole("button", { name: /^30 dní$/i }));
-    const pointBtn = screen.getByRole("button", {
-      name: /Trend hmotnosti bod 11\. 11\. 2026/i
+    await user.click(screen.getByRole("button", { name: "14 dní" }));
+    const navigation = within(screen.getByRole("group", { name: "Trend hmotnosti body grafu" }));
+    const previous = navigation.getByRole("button", { name: "Predchádzajúci bod" });
+    const next = navigation.getByRole("button", { name: "Ďalší bod" });
+    expect(next).toHaveAttribute("aria-disabled", "true");
+    previous.focus();
+    await user.keyboard("{Enter}".repeat(13));
+    expect(previous).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText("86.0 kg", { exact: true })).toBeVisible();
+    await user.click(next);
+    expect(previous).toHaveAttribute("aria-disabled", "false");
+
+    await user.click(screen.getByRole("button", { name: "Výkon" }));
+    expect(screen.getByRole("button", { name: "14 dní", pressed: true })).toBeVisible();
+    expect(screen.getByText("Relatívna sila vo fáze")).toBeVisible();
+    expect(screen.getAllByText(/Sila udržaná/i).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("heading", { name: "Trend hmotnosti" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Denný príjem kalórií" })).not.toBeInTheDocument();
+
+    const exercisePicker = () => screen.getByRole("combobox", { name: "Cvik pre graf sily" });
+    expect(exercisePicker()).toHaveValue("flat-bench-press");
+    expect(screen.getByRole("img", { name: "Graf sily Flat Bench Press" })).toBeVisible();
+    await user.selectOptions(exercisePicker(), "lat-pulldown");
+    await user.click(screen.getByRole("button", { name: "90 dní" }));
+    await user.click(screen.getByRole("button", { name: "Hmotnosť a výživa" }));
+    await user.click(screen.getByRole("button", { name: "Výkon" }));
+    expect(exercisePicker()).toHaveValue("lat-pulldown");
+    expect(screen.getByRole("button", { name: "90 dní", pressed: true })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Zobraziť celé obdobie" }));
+    expect(screen.getByRole("button", { name: "Všetko", pressed: true })).toBeVisible();
+    expect(exercisePicker()).toHaveValue("lat-pulldown");
+  });
+
+  it("offers a clear empty state if no active exercise or measurements exist", async () => {
+    const user = userEvent.setup();
+    const data = createDemoTrackerData(localStorage);
+    await data.seedIfNeeded("demo");
+    let snapshot!: TrackerSnapshot;
+    data.subscribeTracker("demo", (s) => {
+      snapshot = s;
     });
-    await user.click(pointBtn);
-    expect(screen.getByText(/86\.0 kg/i)).toBeInTheDocument();
+    render(
+      <ProgressScreen
+        snapshot={{ ...snapshot, exercises: snapshot.exercises.map((exercise) => ({ ...exercise, archivedAtMs: 1 })) }}
+        today="2026-11-24"
+      />
+    );
+
+    expect(screen.getByRole("button", { name: "30 dní", pressed: true })).toBeVisible();
+    expect(screen.queryByRole("img", { name: "Graf hmotnosti" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Výkon" }));
+    expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
+    expect(screen.getByText(/Pridaj aktívny cvik/i)).toBeVisible();
   });
 });
 

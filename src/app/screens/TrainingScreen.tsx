@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { formatDisplayDate, isLocalDate } from "../../domain/date";
 import { completedWorkingSets } from "../../domain/performance";
 import type {
@@ -35,10 +35,17 @@ interface TrainingScreenProps {
   onManageTemplates?(): void;
 }
 
-function shortPillTitle(name: string): string {
-  const withoutParens = name.split(" (")[0].trim();
-  const words = withoutParens.split(/\s+/);
-  return words.length > 3 ? `${words.slice(0, 3).join(" ")}…` : withoutParens;
+function revealPill(button: HTMLButtonElement | null) {
+  const strip = button?.parentElement;
+  if (!button || !strip || strip.scrollWidth <= strip.clientWidth) return;
+
+  const pill = button.getBoundingClientRect();
+  const viewport = strip.getBoundingClientRect();
+  if (pill.left < viewport.left) {
+    strip.scrollLeft += pill.left - viewport.left;
+  } else if (pill.right > viewport.right) {
+    strip.scrollLeft += pill.right - viewport.right;
+  }
 }
 
 export function TrainingScreen({
@@ -118,6 +125,17 @@ export function TrainingScreen({
       ? 0
       : Math.min(activeExIndex, resolvedSlots.length - 1);
   const activeSlot = resolvedSlots[safeIndex] ?? null;
+  const selectedTemplateButton = useRef<HTMLButtonElement>(null);
+  const selectedExerciseButton = useRef<HTMLButtonElement>(null);
+  const activeExerciseId = activeSlot?.exercise.id;
+
+  useEffect(() => {
+    revealPill(selectedTemplateButton.current);
+  }, [resolvedSelectedId]);
+
+  useEffect(() => {
+    revealPill(selectedExerciseButton.current);
+  }, [activeExerciseId, safeIndex]);
 
   const selectTemplate = (templateId: string) => {
     setSelectedTemplateId(templateId);
@@ -208,7 +226,7 @@ export function TrainingScreen({
   };
 
   return (
-    <div className="screen">
+    <div className="screen training-screen">
       <header className="screen-header">
         <div>
           <h1>Tréning{activeTemplate ? ` · ${activeTemplate.name}` : ""}</h1>
@@ -217,7 +235,7 @@ export function TrainingScreen({
         <SyncBadge />
       </header>
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+      <div className="training-date-row">
         <label htmlFor="workout-date-picker" style={{ display: "flex", alignItems: "center", gap: 8, margin: 0 }}>
           <span>Dátum tréningu:</span>
           <input
@@ -247,10 +265,10 @@ export function TrainingScreen({
       )}
 
       {/* 1-Tap Template Picker */}
-      <section aria-label="Šablóny tréningu" style={{ display: "grid", gap: 8 }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+      <section aria-label="Šablóny tréningu" className="training-picker">
+        <div className="exercise-bar-row">
           <span className="eyebrow" style={{ marginBottom: 0 }}>
-            Šablóna (1 ťuk)
+            Šablóny
           </span>
           <button
             type="button"
@@ -261,7 +279,7 @@ export function TrainingScreen({
           </button>
         </div>
 
-        <div className="horizontal-strip no-scrollbar">
+        <div className="horizontal-strip">
           {activeTemplates.map((tpl) => {
             const isSelected = tpl.id === activeTemplate?.id;
             const isNext = tpl.id === nextInRotationId;
@@ -270,6 +288,9 @@ export function TrainingScreen({
                 key={tpl.id}
                 type="button"
                 className={`template-pill ${isSelected ? "active" : ""}`}
+                aria-pressed={isSelected}
+                ref={isSelected ? selectedTemplateButton : undefined}
+                onFocus={(event) => revealPill(event.currentTarget)}
                 onClick={() => selectTemplate(tpl.id)}
               >
                 <span>{tpl.name}</span>
@@ -281,6 +302,7 @@ export function TrainingScreen({
             <button
               type="button"
               className="template-pill"
+              onFocus={(event) => revealPill(event.currentTarget)}
               onClick={onManageTemplates}
             >
               <span>+ Šablóny</span>
@@ -289,39 +311,48 @@ export function TrainingScreen({
         </div>
       </section>
 
-      {/* Exercise Switcher Pills + Auto Rest Timer */}
-      <div className="exercise-bar-row">
-        <div className="horizontal-strip no-scrollbar" style={{ flex: 1 }}>
-          {resolvedSlots.map((slot, idx) => {
-            const savedSet = snapshot.topSets.find(
-              (s) =>
-                s.date === selectedDate && s.exerciseId === slot.exercise.id
-            );
-            const completedCount = savedSet
-              ? completedWorkingSets(savedSet).length
-              : 0;
-            const expectedTotal = Math.max(
-              savedSet?.sets?.length ?? 0,
-              slot.targetSets
-            );
-            const isAllDone =
-              savedSet !== undefined && completedCount >= expectedTotal;
-            return (
-              <button
-                key={`${slot.exercise.id}-${idx}`}
-                type="button"
-                className={`exercise-pill ${idx === safeIndex ? "active" : ""}`}
-                onClick={() => setActiveExIndex(idx)}
-              >
-                {idx + 1}. {shortPillTitle(slot.exercise.name)}
-                {isAllDone ? " ✓" : completedCount > 0 ? ` (${completedCount})` : ""}
-              </button>
-            );
-          })}
-        </div>
-
-        <RestTimerPill restartTrigger={timerTrigger} />
-      </div>
+      {activeSlot && (
+        <section className="training-picker" aria-label="Výber cviku">
+          <div className="exercise-bar-row">
+            <span className="exercise-position">
+              Cvik {safeIndex + 1} z {resolvedSlots.length}
+            </span>
+            <RestTimerPill restartTrigger={timerTrigger} />
+          </div>
+          <div className="horizontal-strip" role="group" aria-label="Cviky tréningu">
+            {resolvedSlots.map((slot, idx) => {
+              const savedSet = snapshot.topSets.find(
+                (s) =>
+                  s.date === selectedDate && s.exerciseId === slot.exercise.id
+              );
+              const completedCount = savedSet
+                ? completedWorkingSets(savedSet).length
+                : 0;
+              const expectedTotal = Math.max(
+                savedSet?.sets?.length ?? 0,
+                slot.targetSets
+              );
+              const isAllDone =
+                savedSet !== undefined && completedCount >= expectedTotal;
+              const isSelected = idx === safeIndex;
+              return (
+                <button
+                  key={`${slot.exercise.id}-${idx}`}
+                  type="button"
+                  className={`exercise-pill ${isSelected ? "active" : ""}`}
+                  aria-pressed={isSelected}
+                  ref={isSelected ? selectedExerciseButton : undefined}
+                  onFocus={(event) => revealPill(event.currentTarget)}
+                  onClick={() => setActiveExIndex(idx)}
+                >
+                  {idx + 1}. {slot.exercise.name}
+                  {isAllDone ? " ✓" : completedCount > 0 ? ` (${completedCount})` : ""}
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Active Exercise Card */}
       {activeSlot ? (

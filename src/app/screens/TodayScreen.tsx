@@ -1,6 +1,6 @@
 import { format, subDays } from "date-fns";
 import { sk } from "date-fns/locale";
-import { useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { evaluatePhaseCoach } from "../../domain/coachingEngine";
 import {
   formatDisplayDate,
@@ -10,7 +10,7 @@ import {
 } from "../../domain/date";
 import { summarizePhasePerformance } from "../../domain/performance";
 import {
-  PHASE_PRESETS,
+  recommendedMacroRanges,
   resolveDailyEntryCalories,
   resolveTargetRateRange
 } from "../../domain/phasePresets";
@@ -20,11 +20,27 @@ import type {
   TrackerDataSource,
   TrackerSnapshot
 } from "../../data/trackerData";
-import { HeroTargetRingCard } from "../components/HeroTargetRingCard";
+import { DailyIntakeCard } from "../components/DailyIntakeCard";
+import { LineChart } from "../components/LineChart";
 import { PhaseCoachCard } from "../components/PhaseCoachCard";
 import { dailyTargetForDate, sortTargetPeriodsAsc } from "../helpers";
+import { buildWeightTrend } from "../insights";
 import { SyncBadge } from "../ui/SyncBadge";
 import { useToast } from "../ui/toastContext";
+
+const compactLogQuery = "(width < 768px)";
+
+function subscribeToLogLayout(onChange: () => void) {
+  const query = window.matchMedia?.(compactLogQuery);
+  query?.addEventListener("change", onChange);
+  return () => query?.removeEventListener("change", onChange);
+}
+
+function useLogDrawer() {
+  return useSyncExternalStore(subscribeToLogLayout, () =>
+    window.matchMedia?.(compactLogQuery).matches ?? false
+  );
+}
 
 function currentTimestampMs(): number {
   return Date.now();
@@ -99,6 +115,13 @@ function TodayScreenBody({
 }) {
   const { showToast } = useToast();
   const profile = snapshot.profile!;
+  const isToday = date === today;
+  const useDrawer = useLogDrawer() && isToday;
+  const logDrawer = useRef<HTMLDialogElement>(null);
+  const weightTrend = useMemo(
+    () => buildWeightTrend(snapshot.dailyEntries, today, 14),
+    [snapshot.dailyEntries, today]
+  );
 
   const [weightText, setWeightText] = useState(() =>
     entry?.weightKg !== undefined ? String(entry.weightKg) : ""
@@ -118,6 +141,7 @@ function TodayScreenBody({
   const [kcalAutoCalculated, setKcalAutoCalculated] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
+  const [drawerNotice, setDrawerNotice] = useState("");
 
   const updateMacroAndAutoKcal = (
     field: "p" | "c" | "f",
@@ -153,7 +177,9 @@ function TodayScreenBody({
 
   const copyYesterday = () => {
     if (!previousEntry) {
-      showToast("Včerajší záznam zatiaľ neexistuje", "warning");
+      const message = "Včerajší záznam zatiaľ neexistuje";
+      if (useDrawer) setDrawerNotice(message);
+      else showToast(message, "warning");
       return;
     }
     const prevKcal = resolveDailyEntryCalories(previousEntry);
@@ -170,7 +196,9 @@ function TodayScreenBody({
     if (previousEntry.fatGrams !== undefined) {
       setFText(String(previousEntry.fatGrams));
     }
-    showToast("Skopírované včerajšie hodnoty");
+    const message = "Skopírované včerajšie hodnoty";
+    if (useDrawer) setDrawerNotice(message);
+    else showToast(message);
   };
 
   const phasePerf = summarizePhasePerformance({
@@ -212,20 +240,19 @@ function TodayScreenBody({
   );
 
   const activeTargets = dailyTargetForDate(snapshot, date);
-  const currentWeightKg =
-    parseOptionalInput(weightText) ||
-    coachEval.avgWeight7Kg ||
-    profile.startingWeightKg;
+  const macroRanges = recommendedMacroRanges(
+    profile, coachEval.avgWeight7Kg ?? profile.startingWeightKg, activeTargets.calories
+  );
+  const liveProtein = parseOptionalInput(pText);
+  const liveCarbs = parseOptionalInput(cText);
+  const liveFat = parseOptionalInput(fText);
+  const liveCalories = resolveDailyEntryCalories({
+    calories: parseOptionalInput(kcalText),
+    proteinGrams: liveProtein,
+    carbsGrams: liveCarbs,
+    fatGrams: liveFat
+  });
 
-  const liveProtein = Number(pText.replace(",", ".")) || 0;
-  const liveCarbs = Number(cText.replace(",", ".")) || 0;
-  const liveFat = Number(fText.replace(",", ".")) || 0;
-  const liveCalories =
-    kcalText.trim() !== ""
-      ? Number(kcalText.replace(",", ".")) || 0
-      : Math.round(liveProtein * 4 + liveCarbs * 4 + liveFat * 9);
-
-  const presetSpec = PHASE_PRESETS[profile.preset];
   const [minRate, maxRate] = resolveTargetRateRange(profile);
   const phaseTitle =
     profile.phase === "cut"
@@ -233,6 +260,17 @@ function TodayScreenBody({
       : profile.phase === "lean_bulk"
         ? "Lean Bulk"
         : "Maintenance";
+
+  const coachCard = (
+    <PhaseCoachCard
+      profile={profile}
+      evaluation={coachEval}
+      alreadyDecided={alreadyDecided}
+      today={today}
+      data={data}
+      uid={uid}
+    />
+  );
 
   const handleSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -265,7 +303,8 @@ function TodayScreenBody({
     setSaving(true);
     try {
       await data.saveDailyEntry(uid, candidate);
-      showToast("Dnešný záznam uložený ✓");
+      logDrawer.current?.close();
+      showToast(isToday ? "Dnešný záznam uložený ✓" : "Záznam uložený ✓");
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Neznáma chyba.";
       setErrors([`Uloženie zlyhalo: ${msg}`]);
@@ -274,63 +313,33 @@ function TodayScreenBody({
     }
   };
 
-  return (
-    <div className="screen">
-      <header className="screen-header">
-        <div>
-          <h1>
-            {date === today ? "Dnes" : "Záznam"} ·{" "}
-            {format(fromLocalDate(date), "d. M.", { locale: sk })}
-          </h1>
-          <p className="screen-subtitle">
-            {phaseTitle} · {presetSpec?.shortLabel ?? profile.preset} (
-            {formatRangeSubtitle(minRate, maxRate)})
-          </p>
-        </div>
-        <SyncBadge />
-      </header>
-
-      <HeroTargetRingCard
-        profile={profile}
-        targets={activeTargets}
-        currentWeightKg={currentWeightKg}
-        liveCalories={liveCalories}
-        liveProtein={liveProtein}
-        liveCarbs={liveCarbs}
-        liveFat={liveFat}
-        adaptiveTdee={coachEval.adaptiveTdee}
-      />
-
-      <PhaseCoachCard
-        profile={profile}
-        evaluation={coachEval}
-        alreadyDecided={alreadyDecided}
-        today={today}
-        data={data}
-        uid={uid}
-      />
-
+  const logForm = (
       <form
-        className="card-glass evening-form-card"
+        className="evening-form-card"
         onSubmit={(e) => void handleSave(e)}
         noValidate
       >
         <div className="form-card-head">
           <div>
-            <h2>Rýchly večerný zápis</h2>
-            <small>Súčet z Kalorických Tabuliek (5 polí)</small>
+            <span className="protocol-label">Manuálny vstup</span>
+            <h2 id="today-log-title">{isToday ? "Rýchly večerný zápis" : "Upraviť záznam"}</h2>
           </div>
           <button
             type="button"
             className="secondary"
-            style={{ padding: "8px 12px", fontSize: "0.76rem" }}
             onClick={copyYesterday}
           >
             ↺ Včerajšok
           </button>
+          {useDrawer && (
+            <button type="button" className="secondary log-close" aria-label="Zavrieť zápis"
+              onClick={() => logDrawer.current?.close()}>
+              ×
+            </button>
+          )}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div className="today-date-row">
           <label htmlFor="today-date-picker" style={{ display: "flex", alignItems: "center", gap: 8, margin: 0 }}>
             <span>Dátum:</span>
             <input
@@ -347,7 +356,7 @@ function TodayScreenBody({
               style={{ width: "auto", padding: "6px 10px" }}
             />
           </label>
-          {date !== today && (
+          {!isToday && (
             <button
               type="button"
               className="text-button"
@@ -455,6 +464,8 @@ function TodayScreenBody({
           </div>
         </div>
 
+        {useDrawer && drawerNotice && <p className="log-notice" role="status">{drawerNotice}</p>}
+
         {errors.length > 0 && (
           <div className="error" role="alert">
             {errors.map((item) => (
@@ -464,9 +475,68 @@ function TodayScreenBody({
         )}
 
         <button className="primary" type="submit" disabled={saving}>
-          {saving ? "Ukladám…" : "Uložiť dnešný záznam"}
+          {saving ? "Ukladám…" : isToday ? "Uložiť dnešný záznam" : "Uložiť záznam"}
         </button>
       </form>
+  );
+
+  const logDate = fromLocalDate(date);
+  return (
+    <div className="screen today-screen">
+      <header className="today-masthead">
+        <div>
+          <p className="protocol-label">
+            <strong>PrepPulse</strong> <span aria-hidden="true">//</span> Vedecký protokol{" "}
+            <span aria-hidden="true">//</span> {phaseTitle} ({formatRangeSubtitle(minRate, maxRate)})
+          </p>
+          <h1>
+            {!isToday && "Záznam · "}
+            {format(logDate, "EEEE, d. MMMM", { locale: sk })}
+            {" "}<em>{format(logDate, "yyyy")}</em>
+          </h1>
+        </div>
+        <SyncBadge />
+      </header>
+
+      <div className={isToday ? "today-layout" : "today-history"}>
+        {isToday && (
+          <div className="today-instrument">
+            {coachEval.tone === "red" && coachCard}
+            <DailyIntakeCard
+              targets={activeTargets}
+              liveCalories={liveCalories}
+              liveProtein={liveProtein}
+              liveCarbs={liveCarbs}
+              liveFat={liveFat}
+              adaptiveTdee={coachEval.adaptiveTdee}
+              proteinNote={macroRanges.proteinBasisLabel}
+              fatNote={macroRanges.fatBasisLabel}
+            />
+            {coachEval.tone !== "red" && coachCard}
+            <LineChart title="Trend hmotnosti" subtitle="Posledných 14 dní" ariaLabel="Graf hmotnosti"
+              unit=" kg" compact secondaryLabel="Priemer z max. 7 vážení" {...weightTrend} />
+          </div>
+        )}
+        {useDrawer ? (
+          <>
+            <div className="today-log-trigger">
+              <button type="button" className="primary" aria-haspopup="dialog"
+                onClick={() => {
+                  setDrawerNotice("");
+                  logDrawer.current?.showModal();
+                }}>
+                + Zapísať dnešný deň
+              </button>
+            </div>
+            <dialog className="today-log-drawer" ref={logDrawer} aria-labelledby="today-log-title"
+              onClick={(event) => {
+                if (event.target === event.currentTarget) logDrawer.current?.close();
+              }}>
+              {logForm}
+            </dialog>
+          </>
+        ) : logForm}
+      </div>
     </div>
   );
 }

@@ -1,4 +1,3 @@
-import { Zap } from "lucide-react";
 import { useState } from "react";
 import {
   COACHING_ENGINE_VERSION,
@@ -164,18 +163,9 @@ export function PhaseCoachCard({
       aria-label="Vedecký kalorický kouč"
     >
       <div className="coach-head">
-        <div className="coach-title-group">
-          <div className="coach-icon-box" aria-hidden="true">
-            <Zap size={17} />
-          </div>
-          <div>
-            <strong style={{ display: "block", fontSize: "0.82rem", color: "var(--text-strong)" }}>
-              {evaluation.statusLabel} · {evaluation.title}
-            </strong>
-            <span style={{ fontSize: "0.68rem", color: "var(--muted)" }}>
-              PrepPulse · Vedecký kouč
-            </span>
-          </div>
+        <div>
+          <p className="protocol-label">Vedecký kouč // {evaluation.statusLabel}</p>
+          <h2>{evaluation.title}</h2>
         </div>
         <span className="coach-rate-pill">
           {formatSignedRate(evaluation.primaryRatePctPerWeek)}
@@ -183,13 +173,14 @@ export function PhaseCoachCard({
       </div>
 
       <div className="pace-scale-wrap">
-        <div className="pace-scale-track">
+        <div className="pace-scale-track" aria-hidden="true">
+          {Array.from({ length: 25 }, (_, index) => <span className="pace-tick" key={index} />)}
           <div className="pace-scale-zone" />
-          <div
+          {evaluation.primaryRatePctPerWeek !== null && <div
             className="pace-scale-marker"
             style={{ left: `${evaluation.paceMarkerPercent}%` }}
             aria-hidden="true"
-          />
+          />}
         </div>
         <div className="pace-scale-labels">
           <span>Pomaly</span>
@@ -222,7 +213,7 @@ export function PhaseCoachCard({
       )}
 
       <div className="coach-recovery-bar">
-        <span style={{ fontSize: "0.76rem", fontWeight: 600, color: "var(--muted)" }}>
+        <span className="protocol-label">
           Týždenná regenerácia
         </span>
         <div className="segmented-group" role="group" aria-label="Týždenná regenerácia">

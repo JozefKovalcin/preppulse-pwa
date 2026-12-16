@@ -148,7 +148,7 @@ describe("App v3 demo mode", () => {
   it("renders v3 navigation (Dnes, Tréning, Progres, Profil) and 5-field evening form", async () => {
     render(<App initialMode="demo" now={new Date("2026-11-24T12:00:00")} />);
 
-    expect(await screen.findByRole("heading", { name: /Dnes ·/i })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: /24\. novembra 2026/i })).toBeVisible();
     expect(screen.getAllByRole("button", { name: "Dnes" })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Tréning" })).toHaveLength(2);
     expect(screen.getAllByRole("button", { name: "Progres" })).toHaveLength(2);
@@ -237,7 +237,7 @@ describe("App v3 demo mode", () => {
       await screen.findByRole("button", { name: /Upraviť záznam 20\. 11\. 2026/i })
     );
 
-    expect(await screen.findByRole("heading", { name: /Záznam · 20\. 11\./i })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: /Záznam · .*20\. novembra/i })).toBeVisible();
     expect(screen.getByLabelText(/Ranná váha/i)).toHaveValue(85.1);
   });
 
@@ -294,7 +294,10 @@ describe("App v3 demo mode", () => {
 
     fireEvent.click((await screen.findAllByRole("button", { name: "Progres" }))[0]);
     expect(await screen.findByRole("img", { name: "Graf hmotnosti" })).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "Cvik pre graf sily" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Výkon" }));
     expect(screen.getByRole("img", { name: "Graf sily Bench press" })).toBeVisible();
+    expect(screen.queryByRole("img", { name: "Graf hmotnosti" })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Tréning" })[0]);
     expect(await screen.findByRole("heading", { name: /Tréning · Push A/i })).toBeVisible();

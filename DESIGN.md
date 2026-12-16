@@ -4,7 +4,11 @@ Visual system reference for **PrepPulse** (`schemaVersion: 3`). This document de
 
 ## Aesthetic direction & surfaces
 
-PrepPulse uses a dual-theme **Obsidian Glass + Clean Light** token system implemented strictly in `src/app/styles.css` (no Tailwind or external UI framework):
+The **Dnes** dashboard uses a light paper palette. The canvas is `#F3EFE6`, instrument surfaces are `#FAF8F4`, recessed cells are `#EAE5DB` and rules are `#D4CEC2`. Ink is `#141413` with `#636059` for secondary text. Signal orange `#C83E14` marks the pace needle, calorie overage and protein. Forest `#1A5E42` marks calorie intake, cobalt `#1D4E89` marks carbohydrates and ochre `#9A630A` marks fats.
+
+On Dnes, Instrument Serif sets the date, Space Grotesk sets the UI and JetBrains Mono sets telemetry and numbers. Square borders separate the instrument, ledger and entry form. Calorie and macro bars use 30 and 20 segments respectively. The coach scale uses 25 ticks, the current rate and a labelled target band.
+
+Other screens use the dual-theme **Obsidian Glass + Clean Light** token system in `src/app/styles.css`:
 
 * **Dark theme (default):** `--bg: #090B10`, `--surface: #11151E`, `--elevated: #181E2B`, subtle top specular highlight on `.card-glass`, and radial phase-reactive ambient glow.
 * **Light theme (`[data-theme="light"]` or system preference):** `--bg: #F4F6FA`, `--surface: #FFFFFF`, `--elevated: #EEF2F7`, crisp slate borders, and WCAG AA contrast across all text, badges, and macro bars.
@@ -21,7 +25,7 @@ PrepPulse uses a dual-theme **Obsidian Glass + Clean Light** token system implem
 
 | Role | Usage |
 |---|---|
-| Hero / Ring primary metric | Daily calorie target & remaining/logged kcal inside `HeroTargetRingCard` |
+| Daily intake | Logged calories, fixed target, adaptive TDEE and remaining calories in `DailyIntakeCard` |
 | Bento / Stat value (`.bento-val`) | Primary KPI numbers (`14d regresia`, `7v7 priemer`, `Relat. sila`, `e1RM`) |
 | Eyebrow / Label (`.eyebrow`, `.bento-label`) | Compact uppercase context labels above metrics and cards |
 | Supporting detail (`small`, `.bento-sub`) | Sample counts, date ranges, scientific citations — always readable contrast |
@@ -42,7 +46,8 @@ Rules:
 
 ## Charts (`LineChart`)
 
-* Smooth SVG trend path with phase-accent gradient fill and optional 7-day moving average overlay.
-* Interactive data-point buttons (`>= 44px` hit target or accessible point buttons) that display exact date and value when selected.
-* Readable axis/date labels at `360–390px` mobile width without horizontal overflow.
-* Clear empty/insufficient-data explanation when fewer than 2 points exist in the selected range.
+* Use the shared SVG chart for the compact trend on Dnes and the detailed charts in Progres. Keep the line weight and axis labels readable at mobile and desktop widths.
+* For weight, distinguish individual weigh-ins from the average of up to seven weigh-ins by line style and legend. The average for a given date stays consistent when switching between periods.
+* Detailed charts support selecting a point by pointer or touch and browsing measurements with accessible previous and next buttons. Show the selected date and exact value in text.
+* Show an empty state without a plot for zero measurements. Show the date and recorded value for one measurement.
+* In print, keep the chart title, legend and selected period readable without fixed navigation or chart controls.

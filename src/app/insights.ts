@@ -1,6 +1,6 @@
 import { summarizePerformance, workoutE1Rm } from "../domain/performance";
-import type { LocalDate, TopSet } from "../domain/types";
-import type { ProgressPoint } from "../domain/progress";
+import type { DailyEntry, LocalDate, TopSet } from "../domain/types";
+import { buildDailySeries, type ProgressPoint, type ProgressRange } from "../domain/progress";
 import type { TrackerSnapshot } from "../data/trackerData";
 import { subDays } from "date-fns";
 import { fromLocalDate, toLocalDate } from "../domain/date";
@@ -95,6 +95,16 @@ export function buildMovingAverageSeries(
       value: window.reduce((sum, item) => sum + item.value, 0) / window.length
     };
   });
+}
+
+export function buildWeightTrend(entries: DailyEntry[], endDate: LocalDate, range: ProgressRange) {
+  const history = buildDailySeries(entries, "weightKg", endDate, "all");
+  const start = range === "all" ? undefined : toLocalDate(subDays(fromLocalDate(endDate), range - 1));
+  const points = start ? history.filter((point) => point.date >= start) : history;
+  const secondaryPoints = points.length
+    ? buildMovingAverageSeries(history.slice(-points.length - 6), 7).slice(-points.length)
+    : [];
+  return { points, secondaryPoints };
 }
 
 export function summarizeTrend(points: ProgressPoint[], unit: string) {

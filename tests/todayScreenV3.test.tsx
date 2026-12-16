@@ -1,10 +1,8 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDemoTrackerData } from "../src/data/demoData";
 import type { TrackerSnapshot } from "../src/data/trackerData";
-import { HeroTargetRingCard } from "../src/app/components/HeroTargetRingCard";
-import { PhaseCoachCard } from "../src/app/components/PhaseCoachCard";
 import { currentTargetPeriod, dailyTargetForDate, targetsForDate } from "../src/app/helpers";
 import { TodayScreen } from "../src/app/screens/TodayScreen";
 import { ToastProvider } from "../src/app/ui/Toast";
@@ -31,9 +29,8 @@ function makeSlowCutEntries(): DailyEntry[] {
 describe("TodayScreen v3 (PrepPulse Dnes)", () => {
   beforeEach(() => localStorage.clear());
 
-  it("renders HeroTargetRingCard, PhaseCoachCard, and 5-field evening log without legacy waist/sleep/dayType clutter", async () => {
-    void HeroTargetRingCard;
-    void PhaseCoachCard;
+  it("explains an empty weight history and jumps to the five-field log", async () => {
+    const user = userEvent.setup();
     const data = createDemoTrackerData(localStorage);
     await data.seedIfNeeded("demo");
     let snapshot!: TrackerSnapshot;
@@ -64,6 +61,43 @@ describe("TodayScreen v3 (PrepPulse Dnes)", () => {
     expect(screen.getByLabelText(/^proteín$/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/^sacharidy$/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/^tuky$/i)).toBeInTheDocument();
+    expect(screen.getByText(/potrebujeme aspoň 2 záznamy/i)).toBeVisible();
+    expect(screen.queryByRole("img", { name: "Graf hmotnosti" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("daily-intake-percent")).toHaveTextContent("—");
+    expect(screen.getAllByText(/^— \/ \d+ g$/)).toHaveLength(3);
+
+    await user.type(screen.getByLabelText(/^tuky$/i), "0");
+    expect(screen.getByText(/^0 \/ \d+ g$/)).toBeVisible();
+  });
+
+  it.each([
+    ["cut", "cut_lean", "Cut"],
+    ["lean_bulk", "bulk_novice", "Lean Bulk"],
+    ["maintenance", "maintenance", "Maintenance"]
+  ] as const)("keeps a safety warning above the %s overview", async (phase, preset, label) => {
+    const data = createDemoTrackerData(localStorage);
+    await data.seedIfNeeded("demo");
+    let snapshot!: TrackerSnapshot;
+    data.subscribeTracker("demo", (value) => { snapshot = value; });
+
+    render(
+      <ToastProvider>
+        <TodayScreen
+          snapshot={{ ...snapshot, profile: { ...snapshot.profile!, phase, preset, redWarningSigns: true } }}
+          data={data}
+          uid="demo"
+          now={new Date("2026-11-24T12:00:00")}
+          onTraining={() => {}}
+          onSettings={() => {}}
+        />
+      </ToastProvider>
+    );
+
+    expect(screen.getByText(new RegExp(`${label} \\(`))).toBeVisible();
+    const warning = screen.getByText(/bezpečnostná pauza/i);
+    expect(warning.compareDocumentPosition(screen.getByRole("heading", { name: "Trend hmotnosti" })))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByRole("group", { name: "Týždenná regenerácia" })).toBeVisible();
   });
 
   it("auto-calculates calories from P/C/F live, updates the progress ring, copies yesterday, and saves all 5 fields", async () => {
@@ -98,6 +132,9 @@ describe("TodayScreen v3 (PrepPulse Dnes)", () => {
       </ToastProvider>
     );
 
+    expect(screen.getByText("84.7 kg")).toBeVisible();
+    expect(screen.queryByRole("img", { name: "Graf hmotnosti" })).not.toBeInTheDocument();
+
     // Copy yesterday
     await user.click(screen.getByRole("button", { name: /včerajšok/i }));
     expect(screen.getByLabelText(/kalórie spolu/i)).toHaveValue(2025);
@@ -120,7 +157,11 @@ describe("TodayScreen v3 (PrepPulse Dnes)", () => {
 
     // 200*4 + 250*4 + 50*9 = 2250 kcal (107% of 2100 target)
     expect(screen.getByLabelText(/kalórie spolu/i)).toHaveValue(2250);
-    expect(screen.getByTestId("kcal-ring-pct")).toHaveTextContent("107%");
+    expect(screen.getByTestId("daily-intake-percent")).toHaveTextContent("107%");
+    expect(screen.getByText("Prekročené o")).toBeVisible();
+    expect(screen.getByText("150 kcal")).toBeVisible();
+    expect(screen.getByText("84.7 kg")).toBeVisible();
+    expect(screen.queryByText("84.5 kg")).not.toBeInTheDocument();
 
     // Clearing all three macro inputs clears auto-calculated calories instead of leaving stale partial kcal
     await user.clear(pInput);
@@ -133,7 +174,13 @@ describe("TodayScreen v3 (PrepPulse Dnes)", () => {
     await user.type(fInput, "50");
     expect(screen.getByLabelText(/kalórie spolu/i)).toHaveValue(2250);
 
-    await user.click(screen.getByRole("button", { name: /uložiť dnešný záznam/i }));
+    vi.spyOn(data, "saveDailyEntry").mockRejectedValueOnce(new Error("Mimo dosahu"));
+    const submit = screen.getByRole("button", { name: /uložiť dnešný záznam/i });
+    await user.click(submit);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Uloženie zlyhalo: Mimo dosahu");
+    expect(screen.queryByRole("img", { name: "Graf hmotnosti" })).not.toBeInTheDocument();
+    expect(snapshot.dailyEntries).toHaveLength(1);
+    await user.click(submit);
 
     view.rerender(
       <ToastProvider>
@@ -149,6 +196,8 @@ describe("TodayScreen v3 (PrepPulse Dnes)", () => {
     );
 
     const saved = snapshot.dailyEntries.find((e) => e.date === "2026-11-24");
+    expect(screen.getByRole("img", { name: "Graf hmotnosti" })).toBeVisible();
+    expect(screen.getByText("84.5 kg")).toBeVisible();
     expect(saved).toMatchObject({
       date: "2026-11-24",
       weightKg: 84.5,

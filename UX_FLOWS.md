@@ -17,7 +17,9 @@ Primary fields (5 inputs only + date selector):
 
 UX requirements:
 
-* Display live calorie progress ring and P/S/T progress bars against `dailyTargets`, plus rolling Adaptive TDEE when enough data exists.
+* Show the last 14 days of saved weigh-ins on Dnes. Label the date of the latest measurement and show the weight change in kg separately from the weekly pace.
+* Display live calories and P/S/T totals with segmented bars against `dailyTargets`, plus rolling Adaptive TDEE when enough data exists. The weight chart updates after a successful save.
+* Show the instrument panel and five-field form side by side from 768 px. On mobile, **Zapísať dnešný deň** opens the same form in a bottom dialog. The close button and Escape return to the dashboard with the draft intact. Opening a historical entry from Denník displays its form directly.
 * Typing P/S/T auto-calculates `Kalórie spolu = round(P*4 + S*4 + T*9)` while still allowing manual calorie override or logging calories without macros.
 * Provide 1-click `↺ Včerajšok` to pre-fill yesterday's intake.
 * Allow selecting a past date (`<= today`) to backfill or edit historical entries, with a quick button back to today.
@@ -45,7 +47,7 @@ UX requirements:
 
 * Never block logging with a weekday rest-day gate.
 * Pre-select and badge the next template in cyclic rotation (`Na rade`) based on the last completed workout's `templateId`, while allowing 1-tap switch to any template or past date.
-* Show horizontal pills for the active workout's exercises (`1. Bench Press ✓`) alongside a compact auto-starting rest timer (`1:30 / 2:00 / 3:00`).
+* Show the active exercise position next to the auto-starting rest timer (`1:30 / 2:00 / 3:00`). Give the exercise buttons their own row. Template and exercise buttons wrap on desktop and scroll within their rows on mobile.
 * Render one active exercise card at a time with pre-filled values from the previous session, `1..12` sets (`+ Pridať sériu` / `− Odobrať sériu`), and 1-tap `✓` set completion that immediately persists `TopSet` (or deletes `TopSet` if all sets are unchecked).
 * Show a phase-aware strength banner comparing the **best completed set** against both the previous session and `phaseStartedAtDate` baseline (in `Cut`, maintained strength renders green `Sila udržaná`).
 * Provide a slide-up `ExerciseSwapSheet` with diacritic-insensitive search, muscle-group filter pills, inline custom exercise creation, and scope toggle (`Iba dnes` vs. `Uložiť aj do šablóny`).
@@ -55,12 +57,9 @@ UX requirements:
 Goal:
 Make body-weight pace and relative/phase strength immediately legible.
 
-Primary views:
-
-* 3 Bento KPI cards: `14d regresia`, `7v7 priemer`, and `Relat. sila` (`e1RM / váha`),
-* Range selector (`14 dní`, `30 dní`, `90 dní`, `Všetko`) + exercise selector,
-* Interactive SVG charts for bodyweight (+ 7-day moving average), best-set exercise `e1RM`, and daily calorie intake,
-* Per-exercise phase strength summary and Evidence-Based Phase Reference bands.
+* **Hmotnosť a výživa** shows weight and its rolling average, the 14-day pace and week-over-week comparison, daily calorie intake, and reference bands for each phase.
+* **Výkon** shows the exercise selector, best-set `e1RM` history and phase strength summary. Relative strength covers the current phase.
+* Both views use the same selected chart period (`14 dní`, `30 dní`, `90 dní`, `Všetko`). Switching views retains the range and manually selected exercise.
 
 ## 5. Profile, Denník & PrepPilot import flow (`Profil`)
 
