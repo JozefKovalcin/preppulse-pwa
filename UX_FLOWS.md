@@ -17,9 +17,9 @@ Primary fields (5 inputs only + date selector):
 
 UX requirements:
 
-* Show the last 14 days of saved weigh-ins on Dnes. Label the date of the latest measurement and show the weight change in kg separately from the weekly pace.
+* Show saved weigh-ins on Dnes with an interactive range toggle (`7D`, `14D` default, active phase `Cut`, and `Vlastné` `Od`/`Do`), average `kcal / P / S / T` for the selected period, latest measurement date, and weight change in kg formatted with Slovak decimal commas.
 * Display live calories and P/S/T totals with smooth progress bars against `dailyTargets`, plus rolling Adaptive TDEE when enough data exists. The weight chart updates after a successful save.
-* Show the instrument panel and five-field form side by side from 768 px. On mobile, **Zapísať dnešný deň** opens the same form in a bottom dialog. The close button and Escape return to the dashboard with the draft intact. Opening a historical entry from Denník displays its form directly.
+* Show the instrument panel and sticky five-field form side by side from 768 px. On mobile, **Zapísať dnešný deň** opens the same form in a bottom dialog. The close button and Escape return to the dashboard with the draft intact. Opening a historical entry from Denník displays its form directly.
 * Typing P/S/T auto-calculates `Kalórie spolu = round(P*4 + S*4 + T*9)` while still allowing manual calorie override or logging calories without macros.
 * Provide 1-click `↺ Včerajšok` to pre-fill yesterday's intake.
 * Allow selecting a past date (`<= today`) to backfill or edit historical entries, with a quick button back to today.
@@ -36,7 +36,7 @@ UX requirements:
 * Enforce safety guards in priority order: RED-S warning pause, stale data (`> 7d`), water fluctuation pause, minimum data requirement (`>= 4` weights & `>= 5` calorie days in each of the last two weeks), 7-day rejected-decision cooldown, `< 14d` target-change stabilization window, week-to-week intake shift (`>= 100 kcal`), and `10%` target adherence guard (with emergency fast-loss override in `Cut`).
 * In `Cut`, request a 1-click weekly recovery check (`Regenerácia OK` vs. `Horšia / pád sily`) before recommending a deeper deficit.
 * Respect `calorieFloorKcal` and preserve protein/fat minimums when adjusting carbs.
-* Require explicit user confirmation (`Upraviť cieľ na X kcal` vs. `Ponechať aktuálny`).
+* In `Tempo a korekcia`, display the next evaluation countdown/date, show `Ponechať X kcal (úprava nie je potrebná)` when holding, and require explicit user confirmation (`Použiť návrh` vs. `Ponechať aktuálny`) inside a highlighted proposal block when an adjustment is recommended.
 
 ## 3. RP Hypertrophy-style training flow (`Tréning`)
 

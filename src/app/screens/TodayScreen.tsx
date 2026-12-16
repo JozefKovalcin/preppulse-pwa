@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from 
 import { evaluatePhaseCoach } from "../../domain/coachingEngine";
 import {
   formatDisplayDate,
+  formatSlovakDate,
   fromLocalDate,
   isLocalDate,
   toLocalDate
@@ -23,11 +24,18 @@ import { DailyIntakeCard } from "../components/DailyIntakeCard";
 import { LineChart } from "../components/LineChart";
 import { PhaseCoachCard } from "../components/PhaseCoachCard";
 import { dailyTargetForDate, sortTargetPeriodsAsc } from "../helpers";
-import { buildWeightTrend } from "../insights";
+import {
+  buildWeightTrendWindow,
+  describeNextCoachCheckIn,
+  resolvePhaseTrendStartDate,
+  summarizePeriodNutrition
+} from "../insights";
 import { SyncBadge } from "../ui/SyncBadge";
 import { useToast } from "../ui/toastContext";
 
 const compactLogQuery = "(width < 768px)";
+
+type TodayTrendRange = "7d" | "14d" | "phase" | "custom";
 
 function subscribeToLogLayout(onChange: () => void) {
   const query = window.matchMedia?.(compactLogQuery);
@@ -80,6 +88,11 @@ export function TodayScreen(props: TodayScreenProps) {
     setInternalDate(next);
     onDateChange?.(next);
   };
+  const [trendRange, setTrendRange] = useState<TodayTrendRange>("14d");
+  const defaultCustomFrom = toLocalDate(subDays(fromLocalDate(today), 29));
+  const [customFrom, setCustomFrom] = useState<string>(defaultCustomFrom);
+  const [customTo, setCustomTo] = useState<string>(today);
+
   const entry = snapshot.dailyEntries.find((item) => item.date === date);
   const syncKey = `${date}__${entry?.updatedAtMs ?? "empty"}__${entry?.weightKg ?? ""}__${entry?.calories ?? ""}`;
 
@@ -91,6 +104,12 @@ export function TodayScreen(props: TodayScreenProps) {
       date={date}
       setDate={setDate}
       entry={entry}
+      trendRange={trendRange}
+      setTrendRange={setTrendRange}
+      customFrom={customFrom}
+      setCustomFrom={setCustomFrom}
+      customTo={customTo}
+      setCustomTo={setCustomTo}
     />
   );
 }
@@ -102,21 +121,94 @@ function TodayScreenBody({
   today,
   date,
   setDate,
-  entry
+  entry,
+  trendRange,
+  setTrendRange,
+  customFrom,
+  setCustomFrom,
+  customTo,
+  setCustomTo
 }: TodayScreenProps & {
   today: LocalDate;
   date: LocalDate;
   setDate(next: LocalDate): void;
   entry: DailyEntry | undefined;
+  trendRange: TodayTrendRange;
+  setTrendRange(next: TodayTrendRange): void;
+  customFrom: string;
+  setCustomFrom(next: string): void;
+  customTo: string;
+  setCustomTo(next: string): void;
 }) {
   const { showToast } = useToast();
   const profile = snapshot.profile!;
   const isToday = date === today;
   const useDrawer = useLogDrawer() && isToday;
   const logDrawer = useRef<HTMLDialogElement>(null);
+
+  const phaseTabLabel =
+    profile.phase === "cut"
+      ? "Cut"
+      : profile.phase === "lean_bulk"
+        ? "Bulk"
+        : "Fáza";
+
+  const { trendStart, trendEnd, trendSubtitle } = useMemo(() => {
+    if (trendRange === "7d") {
+      return {
+        trendStart: toLocalDate(subDays(fromLocalDate(today), 6)),
+        trendEnd: today,
+        trendSubtitle: "Posledných 7 dní"
+      };
+    }
+    if (trendRange === "14d") {
+      return {
+        trendStart: toLocalDate(subDays(fromLocalDate(today), 13)),
+        trendEnd: today,
+        trendSubtitle: "Posledných 14 dní"
+      };
+    }
+    if (trendRange === "phase") {
+      const phaseStart = resolvePhaseTrendStartDate(
+        snapshot.dailyEntries,
+        profile.phaseStartedAtDate,
+        today
+      );
+      return {
+        trendStart: phaseStart,
+        trendEnd: today,
+        trendSubtitle: phaseStart
+          ? `${phaseTabLabel} · od ${formatSlovakDate(phaseStart)}`
+          : `Fáza ${phaseTabLabel}`
+      };
+    }
+    const validTo = isLocalDate(customTo) && customTo <= today ? customTo : today;
+    const fallbackFrom = toLocalDate(subDays(fromLocalDate(validTo), 29));
+    const rawFrom = isLocalDate(customFrom) ? customFrom : fallbackFrom;
+    const clampedFrom = rawFrom <= validTo ? rawFrom : validTo;
+    return {
+      trendStart: clampedFrom,
+      trendEnd: validTo,
+      trendSubtitle: `${formatSlovakDate(clampedFrom)} – ${formatSlovakDate(validTo)}`
+    };
+  }, [
+    trendRange,
+    today,
+    snapshot.dailyEntries,
+    profile.phaseStartedAtDate,
+    phaseTabLabel,
+    customFrom,
+    customTo
+  ]);
+
   const weightTrend = useMemo(
-    () => buildWeightTrend(snapshot.dailyEntries, today, 14),
-    [snapshot.dailyEntries, today]
+    () => buildWeightTrendWindow(snapshot.dailyEntries, trendStart, trendEnd),
+    [snapshot.dailyEntries, trendStart, trendEnd]
+  );
+
+  const periodNutrition = useMemo(
+    () => summarizePeriodNutrition(snapshot.dailyEntries, trendStart, trendEnd),
+    [snapshot.dailyEntries, trendStart, trendEnd]
   );
 
   const [weightText, setWeightText] = useState(() =>
@@ -236,6 +328,15 @@ function TodayScreenBody({
   );
 
   const activeTargets = dailyTargetForDate(snapshot, date);
+  const nextCheckIn = describeNextCoachCheckIn({
+    evaluation: coachEval,
+    entries: snapshot.dailyEntries,
+    targets: snapshot.targets,
+    rejectedDecisionDates,
+    alreadyDecided,
+    today
+  });
+
   const liveProtein = parseOptionalInput(pText);
   const liveCarbs = parseOptionalInput(cText);
   const liveFat = parseOptionalInput(fText);
@@ -258,11 +359,96 @@ function TodayScreenBody({
     <PhaseCoachCard
       profile={profile}
       evaluation={coachEval}
+      activeCalories={activeTargets.calories}
+      nextCheckInLabel={nextCheckIn.label}
       alreadyDecided={alreadyDecided}
       today={today}
       data={data}
       uid={uid}
     />
+  );
+
+  const trendRangeOptions: Array<[TodayTrendRange, string]> = [
+    ["7d", "7D"],
+    ["14d", "14D"],
+    ["phase", phaseTabLabel],
+    ["custom", "Vlastné"]
+  ];
+
+  const chartRangeControls = (
+    <div className="trend-range-controls">
+      <div
+        className="segmented-group trend-range-group"
+        role="group"
+        aria-label="Obdobie trendu hmotnosti"
+      >
+        {trendRangeOptions.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={trendRange === id}
+            className={trendRange === id ? "active-range" : ""}
+            onClick={() => setTrendRange(id)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {trendRange === "custom" && (
+        <div className="trend-custom-dates">
+          <label htmlFor="trend-date-from">
+            <span>Od</span>
+            <input
+              id="trend-date-from"
+              type="date"
+              className="mono"
+              value={customFrom}
+              max={isLocalDate(customTo) && customTo <= today ? customTo : today}
+              onChange={(e) => setCustomFrom(e.target.value)}
+            />
+          </label>
+          <label htmlFor="trend-date-to">
+            <span>Do</span>
+            <input
+              id="trend-date-to"
+              type="date"
+              className="mono"
+              value={customTo}
+              min={isLocalDate(customFrom) ? customFrom : undefined}
+              max={today}
+              onChange={(e) => setCustomTo(e.target.value)}
+            />
+          </label>
+        </div>
+      )}
+    </div>
+  );
+
+  const fmtAvg = (val: number | null, suffix: string) =>
+    val !== null ? `${val.toLocaleString("sk-SK")} ${suffix}` : "—";
+
+  const chartPeriodFooter = (
+    <div
+      className="trend-period-averages"
+      data-testid="period-nutrition-summary"
+    >
+      <span className="trend-averages-label">Priemer za obdobie</span>
+      <div className="trend-averages-values">
+        <span>
+          <strong className="mono">{fmtAvg(periodNutrition.calories, "kcal")}</strong>
+        </span>
+        <span>
+          P <strong className="mono">{fmtAvg(periodNutrition.proteinGrams, "g")}</strong>
+        </span>
+        <span>
+          S <strong className="mono">{fmtAvg(periodNutrition.carbsGrams, "g")}</strong>
+        </span>
+        <span>
+          T <strong className="mono">{fmtAvg(periodNutrition.fatGrams, "g")}</strong>
+        </span>
+      </div>
+    </div>
   );
 
   const handleSave = async (event: FormEvent<HTMLFormElement>) => {
@@ -514,11 +700,13 @@ function TodayScreenBody({
             {coachEval.tone !== "red" && coachCard}
             <LineChart
               title="Trend hmotnosti"
-              subtitle="Posledných 14 dní"
+              subtitle={trendSubtitle}
               ariaLabel="Graf hmotnosti"
               unit=" kg"
               compact
               secondaryLabel="Priemer z max. 7 vážení"
+              headerControls={chartRangeControls}
+              footerSlot={chartPeriodFooter}
               {...weightTrend}
             />
           </div>

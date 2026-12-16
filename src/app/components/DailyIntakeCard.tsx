@@ -86,8 +86,8 @@ export function DailyIntakeCard({
       <div className="intake-energy">
         <div className="intake-total">
           <strong className="mono">{formatAmount(liveCalories)}</strong>
-          <span>
-            / <span className="mono">{formatAmount(targets.calories)}</span> kcal
+          <span className="intake-target">
+            <span className="mono">/ {formatAmount(targets.calories)}</span> kcal
           </span>
         </div>
         <ProgressBar

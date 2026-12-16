@@ -81,7 +81,7 @@ describe("ProgressScreen v3", () => {
     previous.focus();
     await user.keyboard("{Enter}".repeat(13));
     expect(previous).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByText("86.0 kg", { exact: true })).toBeVisible();
+    expect(screen.getByText("86,0 kg", { exact: true })).toBeVisible();
     await user.click(next);
     expect(previous).toHaveAttribute("aria-disabled", "false");
 

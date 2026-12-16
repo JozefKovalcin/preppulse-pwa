@@ -146,7 +146,7 @@ body {
   min-height: 100vh;
   background: var(--bg);
   color: var(--text);
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 button,
@@ -781,7 +781,7 @@ details > summary {
 }
 
 .app-shell:has(.today-log-trigger) .content {
-  padding-bottom: 176px;
+  padding-bottom: calc(172px + env(safe-area-inset-bottom));
 }
 
 @media (min-width: 960px) {
@@ -838,12 +838,10 @@ details > summary {
   .today-layout {
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   }
-}
 
-@media (min-width: 768px) and (min-height: 740px) {
   .today-layout > .evening-form-card {
     position: sticky;
-    top: 20px;
+    top: 24px;
   }
 }
 
@@ -867,6 +865,11 @@ details > summary {
   box-shadow: none;
 }
 
+.today-screen .mono {
+  letter-spacing: -0.02em;
+  word-spacing: -0.16em;
+}
+
 .today-screen h2 {
   margin: 0;
   font-family: var(--font-sans);
@@ -880,6 +883,101 @@ details > summary {
 
 .today-instrument .chart-card {
   gap: 14px;
+  padding-bottom: 24px;
+}
+
+.today-instrument .chart-legend {
+  margin-top: 6px;
+  padding-top: 2px;
+  line-height: 1.5;
+}
+
+.trend-range-controls {
+  display: grid;
+  gap: 10px;
+}
+
+.today-screen .trend-range-group {
+  display: inline-grid;
+  grid-template-columns: repeat(4, auto);
+  justify-self: start;
+}
+
+.today-screen .trend-range-group button {
+  min-height: 44px;
+  padding: 6px 12px;
+}
+
+.today-screen .segmented-group button.active-range {
+  color: var(--text-strong);
+}
+
+.trend-custom-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.trend-custom-dates label {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.today-screen .trend-custom-dates input:not([type="checkbox"]) {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--elevated);
+  color: var(--text-strong);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.today-screen .trend-custom-dates input:not([type="checkbox"]):focus {
+  background: var(--surface);
+  border-color: var(--text-strong);
+  outline: none;
+}
+
+.trend-period-averages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.trend-averages-label {
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.trend-averages-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  color: var(--subtle);
+}
+
+.trend-averages-values strong {
+  font-weight: 700;
+  color: var(--text-strong);
 }
 
 .today-instrument .chart-card small,
@@ -947,10 +1045,14 @@ details > summary {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0 8px;
+  gap: 0 6px;
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--muted);
+}
+
+.intake-target {
+  white-space: nowrap;
 }
 
 .intake-total strong {
@@ -1170,6 +1272,73 @@ details > summary {
   font-weight: 400;
   line-height: 1.5;
   color: var(--muted);
+}
+
+.coach-schedule-meta {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  background: var(--elevated);
+  border: 1px solid var(--line);
+}
+
+.coach-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: 0.8125rem;
+}
+
+.coach-meta-label {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.coach-meta-val {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.coach-meta-note {
+  font-weight: 400;
+  color: var(--subtle);
+}
+
+.coach-proposal-box {
+  display: grid;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 6px;
+  background: #f7f5f0;
+  border: 1px solid var(--line);
+}
+
+.coach-proposal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+
+.coach-proposal-label {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.coach-proposal-value {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.coach-proposal-box .coach-action-row {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .coach-recovery-bar {

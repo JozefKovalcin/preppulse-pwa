@@ -132,7 +132,10 @@ describe("TodayScreen v3 (PrepPulse Dnes)", () => {
       </ToastProvider>
     );
 
-    expect(screen.getByText("84.7 kg")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Tempo a korekcia" })).toBeVisible();
+    expect(screen.getByText(/Ďalšie vyhodnotenie:/i)).toBeVisible();
+    expect(screen.getByText(/Ponechať 2[\s\u00a0]?100 kcal \(úprava nie je potrebná\)/i)).toBeVisible();
+    expect(screen.getByText("84,7 kg")).toBeVisible();
     expect(screen.queryByRole("img", { name: "Graf hmotnosti" })).not.toBeInTheDocument();
 
     // Copy yesterday
@@ -160,8 +163,8 @@ describe("TodayScreen v3 (PrepPulse Dnes)", () => {
     expect(screen.getByTestId("daily-intake-percent")).toHaveTextContent("107%");
     expect(screen.getByText("Prekročené o")).toBeVisible();
     expect(screen.getByText("150 kcal")).toBeVisible();
-    expect(screen.getByText("84.7 kg")).toBeVisible();
-    expect(screen.queryByText("84.5 kg")).not.toBeInTheDocument();
+    expect(screen.getByText("84,7 kg")).toBeVisible();
+    expect(screen.queryByText("84,5 kg")).not.toBeInTheDocument();
 
     // Clearing all three macro inputs clears auto-calculated calories instead of leaving stale partial kcal
     await user.clear(pInput);
@@ -197,7 +200,7 @@ describe("TodayScreen v3 (PrepPulse Dnes)", () => {
 
     const saved = snapshot.dailyEntries.find((e) => e.date === "2026-11-24");
     expect(screen.getByRole("img", { name: "Graf hmotnosti" })).toBeVisible();
-    expect(screen.getByText("84.5 kg")).toBeVisible();
+    expect(screen.getByText("84,5 kg")).toBeVisible();
     expect(saved).toMatchObject({
       date: "2026-11-24",
       weightKg: 84.5,
@@ -251,10 +254,105 @@ describe("TodayScreen v3 (PrepPulse Dnes)", () => {
       </ToastProvider>
     );
 
-    const applyBtn = screen.getByRole("button", { name: /upraviť cieľ na 1\s?950 kcal/i });
+    expect(screen.getByText(/−150 kcal → 1[\s\u00a0]?950 kcal/i)).toBeVisible();
+    const applyBtn = screen.getByRole("button", { name: /Použiť návrh/i });
     await user.click(applyBtn);
 
     expect(snapshot.profile?.dailyTargets.calories).toBe(1950);
+  });
+
+  it("switches weight trend ranges (7D, 14D, Cut, Vlastné) and updates period weight delta and macro averages", async () => {
+    const user = userEvent.setup();
+    const data = createDemoTrackerData(localStorage);
+    await data.seedIfNeeded("demo");
+    let snapshot!: TrackerSnapshot;
+    data.subscribeTracker("demo", (s) => {
+      snapshot = s;
+    });
+    await data.saveProfile("demo", {
+      ...snapshot.profile!,
+      phase: "cut",
+      phaseStartedAtDate: "2026-11-01"
+    });
+    await data.mergeDailyEntries("demo", [
+      {
+        date: "2026-11-02",
+        weightKg: 86.2,
+        calories: 2200,
+        proteinGrams: 200,
+        carbsGrams: 250,
+        fatGrams: 44,
+        updatedAtMs: 1
+      },
+      {
+        date: "2026-11-12",
+        weightKg: 85.4,
+        calories: 2100,
+        proteinGrams: 190,
+        carbsGrams: 230,
+        fatGrams: 46,
+        updatedAtMs: 2
+      },
+      {
+        date: "2026-11-20",
+        weightKg: 84.8,
+        calories: 2000,
+        proteinGrams: 180,
+        carbsGrams: 210,
+        fatGrams: 48,
+        updatedAtMs: 3
+      },
+      {
+        date: "2026-11-24",
+        weightKg: 84.5,
+        calories: 1900,
+        proteinGrams: 190,
+        carbsGrams: 190,
+        fatGrams: 42,
+        updatedAtMs: 4
+      }
+    ]);
+
+    render(
+      <ToastProvider>
+        <TodayScreen
+          snapshot={snapshot}
+          data={data}
+          uid="demo"
+          now={new Date("2026-11-24T12:00:00")}
+          onTraining={() => {}}
+          onSettings={() => {}}
+        />
+      </ToastProvider>
+    );
+
+    // Default 14D (2026-11-11 .. 2026-11-24): 85.4 -> 84.5 = −0,9 kg; avg kcal = (2100+2000+1900)/3 = 2 000 kcal
+    expect(screen.getByRole("button", { name: "14D", pressed: true })).toBeVisible();
+    expect(screen.getByText("−0,9 kg za obdobie")).toBeVisible();
+    expect(screen.getByTestId("period-nutrition-summary")).toHaveTextContent(/2[\s\u00a0]?000 kcal/);
+
+    // Switch to 7D (2026-11-18 .. 2026-11-24): 84.8 -> 84.5 = −0,3 kg; avg kcal = 1 950 kcal
+    await user.click(screen.getByRole("button", { name: "7D" }));
+    expect(screen.getByRole("button", { name: "7D", pressed: true })).toBeVisible();
+    expect(screen.getByText("−0,3 kg za obdobie")).toBeVisible();
+    expect(screen.getByTestId("period-nutrition-summary")).toHaveTextContent(/1[\s\u00a0]?950 kcal/);
+
+    // Switch to Cut (from phase start 2026-11-01 -> first entry 2026-11-02): 86.2 -> 84.5 = −1,7 kg; avg kcal = 2 050 kcal
+    await user.click(screen.getByRole("button", { name: "Cut" }));
+    expect(screen.getByRole("button", { name: "Cut", pressed: true })).toBeVisible();
+    expect(screen.getByText("−1,7 kg za obdobie")).toBeVisible();
+    expect(screen.getByTestId("period-nutrition-summary")).toHaveTextContent(/2[\s\u00a0]?050 kcal/);
+
+    // Switch to Vlastné and pick 2026-11-02 .. 2026-11-12 -> −0,8 kg; avg kcal = 2 150 kcal
+    await user.click(screen.getByRole("button", { name: "Vlastné" }));
+    const fromInput = screen.getByLabelText("Od");
+    const toInput = screen.getByLabelText("Do");
+    await user.clear(fromInput);
+    await user.type(fromInput, "2026-11-02");
+    await user.clear(toInput);
+    await user.type(toInput, "2026-11-12");
+    expect(screen.getByText("−0,8 kg za obdobie")).toBeVisible();
+    expect(screen.getByTestId("period-nutrition-summary")).toHaveTextContent(/2[\s\u00a0]?150 kcal/);
   });
 
   it("picks the newest TargetPeriod by createdAtMs when multiple target updates occur on the same effectiveDate", async () => {

@@ -252,7 +252,7 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
                         </strong>
                         <small>
                           {item.current
-                            ? `Najlepšie e1RM ${workoutE1Rm(item.current).toFixed(1)} kg`
+                            ? `Najlepšie e1RM ${workoutE1Rm(item.current).toFixed(1).replace(".", ",")} kg`
                             : ""}{" "}
                           · {item.badgeLabel}
                         </small>

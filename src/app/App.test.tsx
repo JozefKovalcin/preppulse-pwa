@@ -326,7 +326,7 @@ describe("App v3 demo mode", () => {
     render(<App initialMode="demo" now={new Date("2026-11-24T12:00:00")} />);
 
     const accept = await screen.findByRole("button", {
-      name: /Upraviť cieľ na 1[\s\u00a0]?950 kcal/i
+      name: /Použiť návrh/i
     });
     const reject = screen.getByRole("button", { name: /Ponechať aktuálny/i });
     fireEvent.click(accept);

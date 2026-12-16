@@ -19,6 +19,8 @@ import { useToast } from "../ui/toastContext";
 interface PhaseCoachCardProps {
   profile: TrackerProfile;
   evaluation: CoachEvaluation;
+  activeCalories: number;
+  nextCheckInLabel: string;
   alreadyDecided: boolean;
   today: LocalDate;
   data: TrackerDataSource;
@@ -34,6 +36,11 @@ function formatSignedRateNumber(rate: number | null): string {
     maximumFractionDigits: 2
   });
   return `${sign}${formatted} %`;
+}
+
+function formatSignedKcalDelta(delta: number): string {
+  const sign = delta < 0 ? "−" : delta > 0 ? "+" : "";
+  return `${sign}${Math.abs(Math.round(delta)).toLocaleString("sk-SK")} kcal`;
 }
 
 function formatSentenceCaseStatus(statusLabel: string): string {
@@ -59,6 +66,8 @@ function summarizeCoachReason(evaluation: CoachEvaluation): string {
 export function PhaseCoachCard({
   profile,
   evaluation,
+  activeCalories,
+  nextCheckInLabel,
   alreadyDecided,
   today,
   data,
@@ -176,15 +185,20 @@ export function PhaseCoachCard({
     (evaluation.action === "increase" || evaluation.action === "decrease") &&
     evaluation.suggestedTargets !== undefined;
 
+  const effectiveDelta =
+    evaluation.suggestedTargets !== undefined
+      ? evaluation.suggestedTargets.calories - activeCalories
+      : evaluation.calorieDelta;
+
   return (
     <section
       className="today-block coach-card"
       data-tone={evaluation.tone}
-      aria-label="Vedecký kalorický kouč"
+      aria-label="Tempo a korekcia"
     >
       <div className="coach-head">
         <div className="coach-title-group">
-          <h2>Vedecký kouč</h2>
+          <h2>Tempo a korekcia</h2>
           <span className="coach-status-badge">
             {formatSentenceCaseStatus(evaluation.statusLabel)}
           </span>
@@ -217,28 +231,48 @@ export function PhaseCoachCard({
 
       <p className="coach-reason">{summarizeCoachReason(evaluation)}</p>
 
+      <div className="coach-schedule-meta">
+        <div className="coach-meta-row">
+          <span className="coach-meta-label">Ďalšie vyhodnotenie:</span>
+          <strong className="coach-meta-val">{nextCheckInLabel}</strong>
+        </div>
+        {!canAct && (
+          <div className="coach-meta-row">
+            <span className="coach-meta-label">Odporúčanie:</span>
+            <span className="coach-meta-val">
+              Ponechať {Math.round(activeCalories).toLocaleString("sk-SK")} kcal (úprava nie je potrebná)
+            </span>
+          </div>
+        )}
+      </div>
+
       {canAct && evaluation.suggestedTargets && (
-        <div className="coach-action-row">
-          <button
-            type="button"
-            className="primary"
-            disabled={busy}
-            onClick={() => void applyDecision(true)}
-          >
-            Upraviť cieľ na{" "}
-            <span className="mono">
-              {evaluation.suggestedTargets.calories.toLocaleString("sk-SK")}
-            </span>{" "}
-            kcal
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => void applyDecision(false)}
-          >
-            Ponechať aktuálny
-          </button>
+        <div className="coach-proposal-box">
+          <div className="coach-proposal-head">
+            <span className="coach-proposal-label">Návrh úpravy:</span>
+            <strong className="coach-proposal-value mono">
+              {formatSignedKcalDelta(effectiveDelta)} →{" "}
+              {evaluation.suggestedTargets.calories.toLocaleString("sk-SK")} kcal
+            </strong>
+          </div>
+          <div className="coach-action-row">
+            <button
+              type="button"
+              className="primary"
+              disabled={busy}
+              onClick={() => void applyDecision(true)}
+            >
+              Použiť návrh
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => void applyDecision(false)}
+            >
+              Ponechať aktuálny
+            </button>
+          </div>
         </div>
       )}
 

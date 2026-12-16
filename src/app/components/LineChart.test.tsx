@@ -16,7 +16,7 @@ describe("LineChart", () => {
     expect(screen.getByText("Potrebujeme aspoň 2 záznamy na vykreslenie trendu.")).toBeVisible();
 
     rerender(<LineChart {...props} compact points={flat.slice(0, 1)} />);
-    expect(screen.getByText("83.0 kg")).toBeVisible();
+    expect(screen.getByText("83,0 kg")).toBeVisible();
     expect(screen.getByText("11. 11. 2026")).toBeVisible();
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
 
@@ -37,10 +37,10 @@ describe("LineChart", () => {
     vi.spyOn(chart, "getBoundingClientRect").mockReturnValue(new DOMRect(30, 0, 360, 148));
 
     fireEvent.click(chart, { clientX: 130 });
-    expect(screen.getByText("83.0 kg", { selector: ".chart-selection strong" })).toBeVisible();
+    expect(screen.getByText("83,0 kg", { selector: ".chart-selection strong" })).toBeVisible();
     expect(screen.getByText(/14\. 11\. 2026 ·/, { selector: ".chart-selection p" })).toBeVisible();
 
     rerender(<LineChart {...props} points={[{ date: "2026-11-17", value: 82.5 }, points[2]]} />);
-    expect(screen.getByText("82.0 kg", { selector: ".chart-selection strong" })).toBeVisible();
+    expect(screen.getByText("82,0 kg", { selector: ".chart-selection strong" })).toBeVisible();
   });
 });
