@@ -192,7 +192,7 @@ export function PhaseCoachCard({
 
   return (
     <section
-      className="today-block coach-card"
+      className="surface-card today-block coach-card"
       data-tone={evaluation.tone}
       aria-label="Tempo a korekcia"
     >
@@ -239,7 +239,7 @@ export function PhaseCoachCard({
         {!canAct && (
           <div className="coach-meta-row">
             <span className="coach-meta-label">Odporúčanie:</span>
-            <span className="coach-meta-val">
+            <span className="coach-meta-val" style={{ fontVariantNumeric: "tabular-nums" }}>
               Ponechať {Math.round(activeCalories).toLocaleString("sk-SK")} kcal (úprava nie je potrebná)
             </span>
           </div>

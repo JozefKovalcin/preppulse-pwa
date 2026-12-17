@@ -1,5 +1,5 @@
 import { differenceInCalendarDays } from "date-fns";
-import { useId, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { formatSlovakDate, fromLocalDate } from "../../domain/date";
 import type { ProgressPoint } from "../../domain/progress";
 
@@ -14,6 +14,7 @@ interface LineChartProps {
   deltaClassName?: string;
   decimals?: number;
   compact?: boolean;
+  accent?: "forest" | "cobalt" | "ochre" | "signal";
   headerControls?: ReactNode;
   footerSlot?: ReactNode;
 }
@@ -33,29 +34,32 @@ export function LineChart({
   deltaClassName = "trend-neutral",
   decimals = 1,
   compact = false,
+  accent = "forest",
   headerControls,
   footerSlot
 }: LineChartProps) {
-  const gradId = useId();
   const [selectedDate, setSelectedDate] = useState<ProgressPoint["date"]>();
   const latest = points.at(-1);
-  const cardClass = `card-glass panel chart-card${compact ? " chart-card-compact" : ""}`;
+  const cardClass = `surface-card panel chart-card${compact ? " chart-card-compact" : ""}`;
 
   if (!latest || points.length < 2) {
     return (
-      <section className={cardClass}>
+      <section className={cardClass} data-accent={accent}>
         <div className="chart-heading">
           <div>
             <h2>{title}</h2>
             {subtitle && <small>{subtitle}</small>}
           </div>
-          <strong className={compact ? "chart-latest mono" : "pill"}>
+          <strong className={compact ? "chart-latest mono" : "pill mono"}>
             {latest ? `${formatChartNumber(latest.value, decimals)}${unit}` : "—"}
           </strong>
         </div>
         {headerControls}
         {latest && (
-          <p>Posledný záznam: <strong>{formatSlovakDate(latest.date)}</strong></p>
+          <p>
+            Posledný záznam:{" "}
+            <strong className="mono">{formatSlovakDate(latest.date)}</strong>
+          </p>
         )}
         <p>Potrebujeme aspoň 2 záznamy na vykreslenie trendu.</p>
         {footerSlot}
@@ -82,7 +86,8 @@ export function LineChart({
   const min = rawMin - paddingVal;
   const max = rawMax + paddingVal;
   const spanY = max - min;
-  const yFor = (value: number) => plotBottom - ((value - min) / spanY) * (plotBottom - padT);
+  const yFor = (value: number) =>
+    plotBottom - ((value - min) / spanY) * (plotBottom - padT);
 
   const firstDate = fromLocalDate(points[0].date);
   const spanDays = Math.max(
@@ -92,7 +97,11 @@ export function LineChart({
   const mapCoords = (series: ProgressPoint[]) =>
     series.map((point) => ({
       ...point,
-      x: padL + (differenceInCalendarDays(fromLocalDate(point.date), firstDate) / spanDays) * (width - padL - padR),
+      x:
+        padL +
+        (differenceInCalendarDays(fromLocalDate(point.date), firstDate) /
+          spanDays) *
+          (width - padL - padR),
       y: yFor(point.value)
     }));
 
@@ -103,10 +112,12 @@ export function LineChart({
 
   const buildPath = (coords: typeof rawCoords) =>
     coords
-      .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`)
+      .map(
+        (point, index) =>
+          `${index === 0 ? "M" : "L"} ${point.x.toFixed(2)} ${point.y.toFixed(2)}`
+      )
       .join(" ");
   const mainPath = buildPath(mainCoords);
-  const areaPath = `${mainPath} L ${mainCoords.at(-1)!.x.toFixed(2)} ${plotBottom} L ${mainCoords[0].x.toFixed(2)} ${plotBottom} Z`;
 
   const matchIndex = points.findIndex((point) => point.date === selectedDate);
   const selectedIndex = matchIndex < 0 ? points.length - 1 : matchIndex;
@@ -125,7 +136,7 @@ export function LineChart({
   };
 
   return (
-    <section className={cardClass}>
+    <section className={cardClass} data-accent={accent}>
       <div className="chart-heading">
         <div>
           <h2>{title}</h2>
@@ -134,14 +145,19 @@ export function LineChart({
         {compact ? (
           <div className="chart-summary">
             <strong className="chart-latest mono">
-              {formatChartNumber(latest.value, decimals)}{unit}
+              {formatChartNumber(latest.value, decimals)}
+              {unit}
             </strong>
-            <small>{formatSlovakDate(latest.date)}</small>
-            <small className={deltaClassName}>{deltaLabel}{unit} za obdobie</small>
+            <small className="mono">{formatSlovakDate(latest.date)}</small>
+            <small className={`${deltaClassName} mono`}>
+              {deltaLabel}
+              {unit} za obdobie
+            </small>
           </div>
         ) : (
           <span className={`status-pill mono ${deltaClassName}`}>
-            {formatChartNumber(points[0].value, decimals)} → {formatChartNumber(latest.value, decimals)}
+            {formatChartNumber(points[0].value, decimals)} →{" "}
+            {formatChartNumber(latest.value, decimals)}
             {unit} ({deltaLabel})
           </span>
         )}
@@ -160,7 +176,8 @@ export function LineChart({
             : (event) => {
                 const bounds = event.currentTarget.getBoundingClientRect();
                 if (!bounds.width) return;
-                const x = ((event.clientX - bounds.left) * width) / bounds.width;
+                const x =
+                  ((event.clientX - bounds.left) * width) / bounds.width;
                 const nearest = rawCoords.reduce((best, point) =>
                   Math.abs(point.x - x) < Math.abs(best.x - x) ? point : best
                 );
@@ -168,32 +185,47 @@ export function LineChart({
               }
         }
       >
-        <defs>
-          <linearGradient id={gradId} x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="var(--accent)" stopOpacity="0.16" />
-            <stop offset="100%" stopColor="var(--accent)" stopOpacity="0" />
-          </linearGradient>
-        </defs>
-
         {gridValues.map((value) => {
           const y = yFor(value);
           return (
             <g key={value}>
-              <line className="chart-grid-line" x1={padL} x2={width - padR} y1={y} y2={y} />
-              <text className="chart-axis-label" x={padL - 6} y={y + 4} textAnchor="end">
+              <line
+                className="chart-grid-line"
+                x1={padL}
+                x2={width - padR}
+                y1={y}
+                y2={y}
+              />
+              <text
+                className="chart-axis-label"
+                x={padL - 6}
+                y={y + 4}
+                textAnchor="end"
+              >
                 {formatChartNumber(value, decimals)}
               </text>
             </g>
           );
         })}
 
-        <path d={areaPath} fill={`url(#${gradId})`} />
-        {hasAverage && <path className="chart-line raw-line" d={buildPath(rawCoords)} />}
+        {hasAverage && (
+          <path className="chart-line raw-line" d={buildPath(rawCoords)} />
+        )}
         <path className="chart-line" d={mainPath} />
         {average && !compact && (
-          <circle className="chart-marker raw-marker" cx={selectedCoord.x} cy={selectedCoord.y} r="3" />
+          <circle
+            className="chart-marker raw-marker"
+            cx={selectedCoord.x}
+            cy={selectedCoord.y}
+            r="3"
+          />
         )}
-        <circle className="chart-marker" cx={mainMarker.x} cy={mainMarker.y} r="3" />
+        <circle
+          className="chart-marker"
+          cx={mainMarker.x}
+          cy={mainMarker.y}
+          r="3"
+        />
       </svg>
 
       <div className="chart-dates">
@@ -208,12 +240,25 @@ export function LineChart({
       )}
       {!compact && (
         <div className="chart-selection">
-          <p aria-live="polite">
+          <p aria-live="polite" className="mono">
             {formatSlovakDate(selectedCoord.date)} ·{" "}
-            <strong>{formatChartNumber(selectedCoord.value, decimals)}{unit}</strong>
-            {average && <> · Priemer {formatChartNumber(average.value, decimals)}{unit}</>}
+            <strong>
+              {formatChartNumber(selectedCoord.value, decimals)}
+              {unit}
+            </strong>
+            {average && (
+              <>
+                {" "}
+                · Priemer {formatChartNumber(average.value, decimals)}
+                {unit}
+              </>
+            )}
           </p>
-          <div className="chart-point-buttons" role="group" aria-label={`${title} body grafu`}>
+          <div
+            className="chart-point-buttons"
+            role="group"
+            aria-label={`${title} body grafu`}
+          >
             <button
               type="button"
               aria-label="Predchádzajúci bod"

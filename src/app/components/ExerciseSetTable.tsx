@@ -348,22 +348,26 @@ function ExerciseSetTableBody({
           : "";
 
   return (
-    <section className="card-glass workout-card" aria-label={`Cvik ${exercise.name}`}>
+    <section className="surface-card workout-card" aria-label={`Cvik ${exercise.name}`}>
       <div className="workout-card-head">
         <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div className="workout-meta-row">
             <span className="muscle-tag">{exercise.muscleGroup}</span>
-            <span style={{ fontSize: "0.75rem", color: "var(--muted)", fontWeight: 600 }}>
-              Cieľ {exercise.repMin}–{exercise.repMax} opak.
+            <span className="workout-rep-target">
+              Cieľ{" "}
+              <span className="mono">
+                {exercise.repMin}–{exercise.repMax}
+              </span>{" "}
+              opak.
             </span>
           </div>
-          <h2 style={{ fontSize: "1.14rem", marginTop: 6 }}>{exercise.name}</h2>
+          <h2 className="workout-title">{exercise.name}</h2>
         </div>
 
         <button
           type="button"
           className="secondary"
-          style={{ padding: "8px 12px", fontSize: "0.76rem", flexShrink: 0 }}
+          style={{ padding: "8px 12px", fontSize: "0.8125rem", flexShrink: 0 }}
           onClick={onOpenSwap}
         >
           ⇄ Vymeniť
@@ -374,13 +378,13 @@ function ExerciseSetTableBody({
         <span className="strength-banner-title">● {phaseEvaluation.badgeLabel}</span>
         <p className="strength-banner-sub">{phaseEvaluation.detailText}</p>
         {phase === "lean_bulk" && phaseEvaluation.suggestionText && (
-          <p className="strength-banner-sub" style={{ color: "var(--accent-text)", fontWeight: 600 }}>
+          <p className="strength-banner-suggestion">
             {phaseEvaluation.suggestionText}
           </p>
         )}
       </div>
 
-      <div style={{ display: "grid", gap: 8 }}>
+      <div className="sets-table-wrap">
         <div className="sets-table-head" aria-hidden="true">
           <div style={{ textAlign: "center" }}>#</div>
           <div>Predtým</div>

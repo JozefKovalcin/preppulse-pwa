@@ -33,7 +33,8 @@ import type {
 } from "../../data/trackerData";
 import type { Mode } from "../appTypes";
 import { sortExercisesByGroupAndName } from "../exercises";
-import { SyncBadge } from "../ui/SyncBadge";
+import { resolveEffectiveTheme } from "../theme";
+import { MobileHeaderTools } from "../ui/ThemeToggle";
 import { useToast } from "../ui/toastContext";
 
 function currentTimestampMs(): number {
@@ -507,6 +508,7 @@ function ProfileScreenBody({
   );
   const hasLocalDemoBackup =
     mode === "cloud" && Boolean(localStorage.getItem(DEMO_STORAGE_KEY));
+  const effectiveTheme = resolveEffectiveTheme(theme);
 
   return (
     <div className="screen">
@@ -521,30 +523,29 @@ function ProfileScreenBody({
                 : "Synchronizované cez Google"}
           </p>
         </div>
-        <SyncBadge />
+        <MobileHeaderTools />
       </header>
 
       {/* 1. Phase, Scientific Preset & Daily Targets */}
       <form
-        className="card-glass panel"
-        style={{ display: "grid", gap: 14 }}
+        className="surface-card panel profile-card"
         onSubmit={(e) => void handleSaveProfile(e)}
         noValidate
       >
         <div>
-          <span className="eyebrow">Fáza a výživa</span>
+          <span className="section-kicker">Fáza a výživa</span>
           <h2>Režim postavy a denný cieľ</h2>
         </div>
 
         <div
-          className="segmented-group"
+          className="segmented-group full-segmented"
           role="group"
           aria-label="Aktívna fáza"
-          style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", width: "100%" }}
         >
           <button
             type="button"
             className={phase === "cut" ? "active" : ""}
+            aria-pressed={phase === "cut"}
             onClick={() => selectPhase("cut")}
           >
             Cut
@@ -552,6 +553,7 @@ function ProfileScreenBody({
           <button
             type="button"
             className={phase === "lean_bulk" ? "active" : ""}
+            aria-pressed={phase === "lean_bulk"}
             onClick={() => selectPhase("lean_bulk")}
           >
             Lean Bulk
@@ -559,6 +561,7 @@ function ProfileScreenBody({
           <button
             type="button"
             className={phase === "maintenance" ? "active" : ""}
+            aria-pressed={phase === "maintenance"}
             onClick={() => selectPhase("maintenance")}
           >
             Maintenance
@@ -567,9 +570,9 @@ function ProfileScreenBody({
 
         {phase !== profile.phase && (
           <div className="science-band-item" role="note">
-            <small style={{ color: "var(--accent-text)" }}>
+            <small style={{ color: "var(--accent-forest)" }}>
               Prepnutie fázy posunie začiatok novej fázy na dnešok (
-              {formatSlovakDate(today)}) a prepočíta referenčnú silu.
+              <span className="mono">{formatSlovakDate(today)}</span>) a prepočíta referenčnú silu.
             </small>
           </div>
         )}
@@ -642,10 +645,10 @@ function ProfileScreenBody({
         </div>
 
         <details>
-          <summary style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--muted)", padding: "6px 0" }}>
+          <summary>
             Voliteľné údaje a kalkulačka počiatočného TDEE
           </summary>
-          <div style={{ display: "grid", gap: 10, paddingTop: 10 }}>
+          <div style={{ display: "grid", gap: 12, paddingTop: 10 }}>
             <div className="grid-2">
               <label htmlFor="prof-sex">
                 <span>Pohlavie</span>
@@ -692,11 +695,11 @@ function ProfileScreenBody({
             {initialEstimate && (
               <div className="science-band-item" style={{ flexWrap: "wrap" }}>
                 <div>
-                  <strong style={{ fontSize: "0.82rem" }}>
-                    Odhad TDEE: ~{initialEstimate.tdeeKcal} kcal → návrh{" "}
-                    {initialEstimate.dailyTargets.calories} kcal
+                  <strong style={{ fontSize: "0.875rem", color: "var(--text-primary)" }}>
+                    Odhad TDEE: ~<span className="mono">{initialEstimate.tdeeKcal}</span> kcal → návrh{" "}
+                    <span className="mono">{initialEstimate.dailyTargets.calories}</span> kcal
                   </strong>
-                  <small style={{ display: "block" }}>
+                  <small className="mono" style={{ display: "block" }}>
                     {initialEstimate.dailyTargets.proteinGrams}P ·{" "}
                     {initialEstimate.dailyTargets.carbsGrams}S ·{" "}
                     {initialEstimate.dailyTargets.fatGrams}T
@@ -705,7 +708,7 @@ function ProfileScreenBody({
                 <button
                   type="button"
                   className="secondary"
-                  style={{ fontSize: "0.76rem", padding: "8px 12px" }}
+                  style={{ fontSize: "0.8125rem", padding: "8px 12px" }}
                   onClick={applyEstimatedTargetsToForm}
                 >
                   Použiť vypočítané ciele
@@ -754,9 +757,9 @@ function ProfileScreenBody({
       </form>
 
       {/* 2. Import / Export (PrepPilot HTML + CSV + JSON) */}
-      <section className="card-glass panel" style={{ display: "grid", gap: 12 }}>
+      <section className="surface-card panel profile-card">
         <div>
-          <span className="eyebrow">Zlúčenie dát a zálohy</span>
+          <span className="section-kicker">Zlúčenie dát a zálohy</span>
           <h2>Import z PrepPilotu a export</h2>
           <small>
             Nahraj priamo súbor <strong>PrepPilot.html</strong>,{" "}
@@ -766,16 +769,7 @@ function ProfileScreenBody({
 
         <label
           htmlFor="unified-file-import"
-          className="secondary file-upload-trigger"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            minHeight: 48,
-            cursor: "pointer",
-            textAlign: "center",
-            position: "relative"
-          }}
+          className="secondary file-upload-trigger file-upload-box"
         >
           <span>Importovať súbor (.html / .csv / .json)</span>
           <input
@@ -790,13 +784,12 @@ function ProfileScreenBody({
 
         {pendingImport && (
           <div
-            className="science-band-item"
+            className="sub-box-stack"
             role="region"
             aria-label="Potvrdenie importu"
-            style={{ display: "grid", gap: 10 }}
           >
             <div>
-              <strong style={{ fontSize: "0.84rem", color: "var(--text-strong)" }}>
+              <strong style={{ fontSize: "0.875rem", color: "var(--text-primary)" }}>
                 {pendingImport.kind === "json"
                   ? `Pripravená JSON záloha (${pendingImport.recordCount} denných záznamov). Zlúčiť do účtu?`
                   : `Nájdených ${pendingImport.entries.length} záznamov zo súboru ${pendingImport.fileName}. Zlúčiť do účtu?`}
@@ -857,16 +850,18 @@ function ProfileScreenBody({
       </section>
 
       {/* 3. Denník záznamov (PrepPilot history table) */}
-      <section className="card-glass panel" style={{ display: "grid", gap: 12 }}>
+      <section className="surface-card panel profile-card">
         <div className="section-title">
           <div>
             <h2>Denník záznamov</h2>
-            <small>{reverseEntries.length} uložených dní</small>
+            <small>
+              <span className="mono">{reverseEntries.length}</span> uložených dní
+            </small>
           </div>
         </div>
 
         {reverseEntries.length === 0 ? (
-          <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
+          <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--text-secondary)" }}>
             Zatiaľ žiadne denné záznamy. Zapíš dnešok alebo naimportuj dáta z
             PrepPilotu.
           </p>
@@ -958,26 +953,26 @@ function ProfileScreenBody({
               </table>
             </div>
             {!showAllEntries && reverseEntries.length > 60 && (
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => setShowAllEntries(true)}
-              >
-                Zobraziť všetky záznamy ({reverseEntries.length})
-              </button>
-            )}
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => setShowAllEntries(true)}
+                >
+                  Zobraziť všetky záznamy (<span className="mono">{reverseEntries.length}</span>)
+                </button>
+              )}
           </>
         )}
       </section>
 
       {/* 4. Workout Templates & Exercise Catalog */}
-      <section className="card-glass panel" style={{ display: "grid", gap: 12 }}>
+      <section className="surface-card panel profile-card">
         <div>
-          <span className="eyebrow">Tréningový systém</span>
+          <span className="section-kicker">Tréningový systém</span>
           <h2>Šablóny a katalóg cvikov</h2>
         </div>
 
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="inline-input-row">
           <input
             placeholder="Nová šablóna (napr. Lower B)"
             value={newTemplateName}
@@ -1020,11 +1015,11 @@ function ProfileScreenBody({
                 </div>
               ) : (
                 <div>
-                  <strong style={{ fontSize: "0.84rem", color: "var(--text-strong)" }}>
+                  <strong style={{ fontSize: "0.875rem", color: "var(--text-primary)" }}>
                     {tpl.name}
                   </strong>
                   <small style={{ display: "block" }}>
-                    {tpl.exercises.length} cvikov v šablóne
+                    <span className="mono">{tpl.exercises.length}</span> cvikov v šablóne
                   </small>
                 </div>
               )}
@@ -1099,8 +1094,8 @@ function ProfileScreenBody({
         </div>
 
         <details>
-          <summary style={{ fontSize: "0.82rem", fontWeight: 700, color: "var(--muted)", padding: "6px 0" }}>
-            Spravovať katalóg cvikov ({activeExercises.length})
+          <summary>
+            Spravovať katalóg cvikov (<span className="mono">{activeExercises.length}</span>)
           </summary>
           <div style={{ display: "grid", gap: 10, paddingTop: 10 }}>
             <div className="grid-2">
@@ -1125,11 +1120,15 @@ function ProfileScreenBody({
             </button>
             <div style={{ display: "grid", gap: 6, maxHeight: 240, overflowY: "auto" }}>
               {activeExercises.map((ex) => (
-                <div key={ex.id} className="science-band-item" style={{ padding: "8px 12px" }}>
+                <div key={ex.id} className="science-band-item" style={{ padding: "10px 12px" }}>
                   <div>
-                    <strong style={{ fontSize: "0.8rem" }}>{ex.name}</strong>
+                    <strong style={{ fontSize: "0.84rem", color: "var(--text-primary)" }}>{ex.name}</strong>
                     <small style={{ display: "block" }}>
-                      {ex.muscleGroup} · {ex.repMin}–{ex.repMax} op.
+                      {ex.muscleGroup} ·{" "}
+                      <span className="mono">
+                        {ex.repMin}–{ex.repMax}
+                      </span>{" "}
+                      op.
                     </small>
                   </div>
                   <button
@@ -1152,21 +1151,21 @@ function ProfileScreenBody({
       </section>
 
       {/* 5. Theme & Account */}
-      <section className="card-glass panel" style={{ display: "grid", gap: 12 }}>
+      <section className="surface-card panel profile-card">
         <div className="section-title">
           <h2>Vzhľad a účet</h2>
           <div className="segmented-group" role="group" aria-label="Téma vzhľadu">
             {(
               [
-                ["dark", "Tmavá"],
-                ["light", "Svetlá"],
-                ["system", "Systém"]
-              ] as Array<[ThemePreference, string]>
+                ["light", "Svetlý"],
+                ["dark", "Tmavý"]
+              ] as Array<["light" | "dark", string]>
             ).map(([val, label]) => (
               <button
                 key={val}
                 type="button"
-                className={theme === val ? "active" : ""}
+                className={effectiveTheme === val ? "active" : ""}
+                aria-pressed={effectiveTheme === val}
                 onClick={() => onThemeChange(val)}
               >
                 {label}

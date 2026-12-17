@@ -20,7 +20,7 @@ import type { TrackerSnapshot } from "../../data/trackerData";
 import { LineChart } from "../components/LineChart";
 import { sortExercisesByGroupAndName } from "../exercises";
 import { buildWeightTrend } from "../insights";
-import { SyncBadge } from "../ui/SyncBadge";
+import { MobileHeaderTools } from "../ui/ThemeToggle";
 
 interface ProgressScreenProps {
   snapshot: TrackerSnapshot;
@@ -57,8 +57,12 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
       .sort((left, right) => {
         const coverage =
           Math.min(right.series.length, 2) - Math.min(left.series.length, 2);
-        return coverage ||
-          (right.series.at(-1)?.date ?? "").localeCompare(left.series.at(-1)?.date ?? "");
+        return (
+          coverage ||
+          (right.series.at(-1)?.date ?? "").localeCompare(
+            left.series.at(-1)?.date ?? ""
+          )
+        );
       })[0]?.exercise;
 
   const weightTrend = buildWeightTrend(snapshot.dailyEntries, today, range);
@@ -121,31 +125,33 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
           <h1>Progres &amp; Fázy</h1>
           <p className="screen-subtitle">{rangeLabel}</p>
         </div>
-        <SyncBadge />
+        <MobileHeaderTools />
       </header>
 
-      <div className="segmented-group progress-sections" role="group" aria-label="Sekcia progresu">
-        <button
-          type="button"
-          className={!isPerformance ? "active" : ""}
-          aria-pressed={!isPerformance}
-          onClick={() => setSection("nutrition")}
+      <div className="progress-toolbar">
+        <div
+          className="segmented-group progress-sections"
+          role="group"
+          aria-label="Sekcia progresu"
         >
-          Hmotnosť a výživa
-        </button>
-        <button
-          type="button"
-          className={isPerformance ? "active" : ""}
-          aria-pressed={isPerformance}
-          onClick={() => setSection("performance")}
-        >
-          Výkon
-        </button>
-      </div>
-      <h2 className="progress-print-section">
-        {isPerformance ? "Výkon" : "Hmotnosť a výživa"}
-      </h2>
-      <section className="card-glass panel progress-controls">
+          <button
+            type="button"
+            className={!isPerformance ? "active" : ""}
+            aria-pressed={!isPerformance}
+            onClick={() => setSection("nutrition")}
+          >
+            Hmotnosť a výživa
+          </button>
+          <button
+            type="button"
+            className={isPerformance ? "active" : ""}
+            aria-pressed={isPerformance}
+            onClick={() => setSection("performance")}
+          >
+            Výkon
+          </button>
+        </div>
+
         <div
           className="segmented-group progress-range"
           role="group"
@@ -170,13 +176,17 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
             </button>
           ))}
         </div>
-      </section>
+      </div>
+
+      <h2 className="progress-print-section">
+        {isPerformance ? "Výkon" : "Hmotnosť a výživa"}
+      </h2>
 
       {isPerformance ? (
         <>
           {selectedExercise ? (
             <>
-              <section className="card-glass panel progress-exercise-picker">
+              <section className="surface-card panel progress-exercise-picker">
                 <label htmlFor="progress-exercise-select">
                   <span>Cvik pre graf sily</span>
                   <select
@@ -199,6 +209,7 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
                 ariaLabel={`Graf sily ${selectedExercise.name}`}
                 points={strengthPoints}
                 unit=" kg"
+                accent="cobalt"
                 deltaClassName={selectedExerciseTrend?.className}
               />
               {strengthPoints.length < 2 && range !== "all" && (
@@ -212,10 +223,12 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
               )}
             </>
           ) : (
-            <p className="card-glass panel">Pridaj aktívny cvik v Tréningu a zapíš prvú sériu.</p>
+            <p className="surface-card panel" style={{ margin: 0 }}>
+              Pridaj aktívny cvik v Tréningu a zapíš prvú sériu.
+            </p>
           )}
 
-          <div className="card-glass bento-card">
+          <div className="surface-card bento-card">
             <span className="bento-label">Relatívna sila vo fáze</span>
             <div className={`bento-val ${relativeStrengthTrend.className}`}>
               {fmtSignedPct(phasePerf.relativeStrengthPercent)}
@@ -225,17 +238,19 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
             </span>
           </div>
 
-          <section className="card-glass panel" style={{ display: "grid", gap: 12 }}>
+          <section className="surface-card panel section-stack">
             <div className="section-title">
               <div>
                 <h2>Stav sily vo fáze</h2>
                 <small>Porovnanie najlepších sérií od začiatku fázy</small>
               </div>
-              <span className="pill">{phasePerf.comparableExercises} cvikov</span>
+              <span className="pill">
+                <span className="mono">{phasePerf.comparableExercises}</span> cvikov
+              </span>
             </div>
 
             {phasePerf.items.length === 0 ? (
-              <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--muted)" }}>
+              <p style={{ margin: 0, fontSize: "0.84rem", color: "var(--text-secondary)" }}>
                 Po odcvičení aspoň dvoch tréningov rovnakého cviku tu uvidíš fázové
                 vyhodnotenie sily.
               </p>
@@ -247,13 +262,20 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
                   return (
                     <div key={item.exerciseId} className="science-band-item">
                       <div>
-                        <strong style={{ display: "block", fontSize: "0.84rem", color: "var(--text-strong)" }}>
+                        <strong style={{ display: "block", fontSize: "0.875rem", color: "var(--text-primary)" }}>
                           {ex?.name ?? item.exerciseId}
                         </strong>
                         <small>
-                          {item.current
-                            ? `Najlepšie e1RM ${workoutE1Rm(item.current).toFixed(1).replace(".", ",")} kg`
-                            : ""}{" "}
+                          {item.current ? (
+                            <>
+                              Najlepšie e1RM{" "}
+                              <span className="mono">
+                                {workoutE1Rm(item.current).toFixed(1).replace(".", ",")} kg
+                              </span>
+                            </>
+                          ) : (
+                            ""
+                          )}{" "}
                           · {item.badgeLabel}
                         </small>
                       </div>
@@ -276,11 +298,12 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
             {...weightTrend}
             secondaryLabel="Priemer z max. 7 vážení"
             unit=" kg"
+            accent="forest"
             deltaClassName={weightTrendClass.className}
           />
 
           <div className="progress-weight-kpis">
-            <div className="card-glass bento-card">
+            <div className="surface-card bento-card">
               <span className="bento-label">14d regresia</span>
               <div className={`bento-val ${weightTrendClass.className}`}>
                 {fmtSignedPct(coach.primaryRatePctPerWeek)}
@@ -288,7 +311,7 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
               <span className="bento-sub">% / týž. · posledných 14 dní</span>
             </div>
 
-            <div className="card-glass bento-card">
+            <div className="surface-card bento-card">
               <span className="bento-label">7v7 priemer</span>
               <div className="bento-val">
                 {fmtSignedPct(coach.shortRatePctPerWeek)}
@@ -308,19 +331,20 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
             points={caloriePoints}
             unit=" kcal"
             decimals={0}
+            accent="forest"
           />
 
-          <details className="card-glass panel progress-reference">
+          <details className="surface-card panel progress-reference">
             <summary>Vedecké pásma tempa</summary>
 
             <div style={{ display: "grid", gap: 10 }}>
               <div className="science-band-item">
                 <div>
-                  <strong style={{ fontSize: "0.82rem", color: "var(--text-strong)" }}>
+                  <strong style={{ fontSize: "0.875rem", color: "var(--text-primary)" }}>
                     ● Cut · Ochrana svalov
                   </strong>
-                  <p style={{ margin: "3px 0 0", fontSize: "0.73rem", color: "var(--muted)" }}>
-                    Garthe 2011, Helms 2014 · P: 2,3–3,1 g/kg FFM
+                  <p style={{ margin: "3px 0 0", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+                    Garthe 2011, Helms 2014 · P: <span className="mono">2,3–3,1</span> g/kg FFM
                   </p>
                 </div>
                 <span className="status-pill status-good mono">−0,4 až −0,9%</span>
@@ -328,25 +352,25 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
 
               <div className="science-band-item">
                 <div>
-                  <strong style={{ fontSize: "0.82rem", color: "var(--text-strong)" }}>
+                  <strong style={{ fontSize: "0.875rem", color: "var(--text-primary)" }}>
                     ● Lean Bulk · Minimum tuku
                   </strong>
-                  <p style={{ margin: "3px 0 0", fontSize: "0.73rem", color: "var(--muted)" }}>
-                    Helms 2023, Iraki 2019 · P: 1,6–2,2 g/kg
+                  <p style={{ margin: "3px 0 0", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+                    Helms 2023, Iraki 2019 · P: <span className="mono">1,6–2,2</span> g/kg
                   </p>
                 </div>
-                <span className="status-pill mono" style={{ color: "var(--accent-text)" }}>
+                <span className="status-pill status-info mono">
                   +0,1 až +0,25%
                 </span>
               </div>
 
               <div className="science-band-item">
                 <div>
-                  <strong style={{ fontSize: "0.82rem", color: "var(--text-strong)" }}>
+                  <strong style={{ fontSize: "0.875rem", color: "var(--text-primary)" }}>
                     ● Maintenance · Prechod
                   </strong>
-                  <p style={{ margin: "3px 0 0", fontSize: "0.73rem", color: "var(--muted)" }}>
-                    Stabilizácia glykogénu a TDEE (2–4 týž.)
+                  <p style={{ margin: "3px 0 0", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
+                    Stabilizácia glykogénu a TDEE (<span className="mono">2–4</span> týž.)
                   </p>
                 </div>
                 <span className="status-pill mono">±0,15%</span>

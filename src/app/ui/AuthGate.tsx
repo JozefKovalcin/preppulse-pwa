@@ -14,10 +14,11 @@ export function AuthGate({
 }: AuthGateProps) {
   return (
     <main className="auth-page">
-      <div className="ambient-glow" aria-hidden="true" />
-      <section className="auth-card card-glass">
+      <section className="surface-card auth-card">
         <div className="brand-mark">PP</div>
-        <p className="eyebrow">Tréningová &amp; nutričná PWA</p>
+        <p className="section-kicker" style={{ marginBottom: 0 }}>
+          Tréningová &amp; nutričná PWA
+        </p>
         <h1>PrepPulse</h1>
         <p className="auth-lead">
           Vedecký kalorický kouč pre Cut a Lean Bulk, 10-sekundový denný zápis a

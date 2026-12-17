@@ -30,7 +30,7 @@ import {
   resolvePhaseTrendStartDate,
   summarizePeriodNutrition
 } from "../insights";
-import { SyncBadge } from "../ui/SyncBadge";
+import { MobileHeaderTools } from "../ui/ThemeToggle";
 import { useToast } from "../ui/toastContext";
 
 const compactLogQuery = "(width < 768px)";
@@ -494,7 +494,7 @@ function TodayScreenBody({
 
   const logForm = (
     <form
-      className="today-block evening-form-card"
+      className="surface-card today-block evening-form-card"
       onSubmit={(e) => void handleSave(e)}
       noValidate
     >
@@ -546,7 +546,7 @@ function TodayScreenBody({
             className="text-button"
             onClick={() => setDate(today)}
           >
-            Späť na dnešok ({formatDisplayDate(today)})
+            Späť na dnešok (<span className="mono">{formatDisplayDate(today)}</span>)
           </button>
         )}
       </div>
@@ -682,7 +682,7 @@ function TodayScreenBody({
             až <span className="mono">{formatSignedPct(maxRate)} %</span> / týž.)
           </p>
         </div>
-        <SyncBadge />
+        <MobileHeaderTools />
       </header>
 
       <div className={isToday ? "today-layout" : "today-history"}>

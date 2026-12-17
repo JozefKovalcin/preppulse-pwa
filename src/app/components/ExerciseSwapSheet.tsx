@@ -82,9 +82,9 @@ export function ExerciseSwapSheet({
         aria-label={mode === "swap" ? "Vymeniť cvik" : "Pridať cvik"}
         className="modal-sheet"
       >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+        <div className="modal-head">
           <div>
-            <h3 style={{ fontSize: "1.02rem" }}>
+            <h3>
               {mode === "swap" ? "Vymeniť cvik" : "Pridať cvik do tréningu"}
             </h3>
             <small>
@@ -95,9 +95,8 @@ export function ExerciseSwapSheet({
           </div>
           <button
             type="button"
-            className="secondary"
+            className="secondary modal-close-btn"
             aria-label="Zavrieť výber cviku"
-            style={{ width: 44, padding: 0 }}
             onClick={onClose}
           >
             ✕
@@ -147,17 +146,21 @@ export function ExerciseSwapSheet({
           {filtered.map((item) => (
             <div key={item.id} className="swap-item">
               <div>
-                <strong style={{ display: "block", fontSize: "0.84rem", color: "var(--text-strong)" }}>
+                <strong className="swap-item-title">
                   {item.name}
                 </strong>
                 <small>
-                  {item.muscleGroup} · Cieľ {item.repMin}–{item.repMax} opak.
+                  {item.muscleGroup} · Cieľ{" "}
+                  <span className="mono">
+                    {item.repMin}–{item.repMax}
+                  </span>{" "}
+                  opak.
                 </small>
               </div>
               <button
                 type="button"
                 className="primary"
-                style={{ padding: "8px 13px", fontSize: "0.76rem", flexShrink: 0 }}
+                style={{ padding: "8px 13px", fontSize: "0.8125rem", flexShrink: 0 }}
                 onClick={() => {
                   setSearch("");
                   onSelect(item, scope);
@@ -169,7 +172,7 @@ export function ExerciseSwapSheet({
           ))}
 
           {filtered.length === 0 && (
-            <p style={{ fontSize: "0.8rem", color: "var(--muted)", textAlign: "center", padding: "12px 0", margin: 0 }}>
+            <p style={{ fontSize: "0.8125rem", color: "var(--text-secondary)", textAlign: "center", padding: "12px 0", margin: 0 }}>
               Žiadny existujúci cvik nezodpovedá hľadaniu.
             </p>
           )}

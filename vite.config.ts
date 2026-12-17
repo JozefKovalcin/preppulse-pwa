@@ -13,8 +13,8 @@ export default defineConfig({
         name: "PrepPulse – Tréningová & Nutričná PWA",
         short_name: "PrepPulse",
         description: "Osobný Cut & Lean Bulk kouč a rýchly tréningový log",
-        theme_color: "#090B10",
-        background_color: "#090B10",
+        theme_color: "#E8E3D9",
+        background_color: "#E8E3D9",
         display: "standalone",
         start_url: "/",
         icons: [

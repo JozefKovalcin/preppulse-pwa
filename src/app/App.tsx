@@ -17,10 +17,16 @@ import { TrainingScreen } from "./screens/TrainingScreen";
 import {
   applyThemeAndPhase,
   readStoredTheme,
+  resolveEffectiveTheme,
   saveStoredTheme
 } from "./theme";
 import { AuthGate } from "./ui/AuthGate";
+import {
+  ShellChromeContext,
+  useIsDesktopViewport
+} from "./ui/shellChromeContext";
 import { SyncBadge } from "./ui/SyncBadge";
+import { ThemeToggle } from "./ui/ThemeToggle";
 import { ToastProvider } from "./ui/Toast";
 
 interface AppProps {
@@ -37,6 +43,7 @@ const navIcons: Record<Screen, typeof Home> = {
 
 export function App({ initialMode, now = new Date() }: AppProps) {
   const today = toLocalDate(now);
+  const isDesktop = useIsDesktopViewport();
   const [mode, setMode] = useState<Mode | null>(
     () => initialMode ?? (localStorage.getItem(MODE_KEY) as Mode | null)
   );
@@ -59,6 +66,7 @@ export function App({ initialMode, now = new Date() }: AppProps) {
   const snapshot =
     snapshotState.ownerUid === uid ? snapshotState.snapshot : EMPTY_SNAPSHOT;
   const activePhase = snapshot.profile?.phase ?? "cut";
+  const effectiveTheme = resolveEffectiveTheme(theme);
 
   useLayoutEffect(() => {
     if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
@@ -71,6 +79,10 @@ export function App({ initialMode, now = new Date() }: AppProps) {
   const updateTheme = (next: ThemePreference) => {
     saveStoredTheme(next);
     setTheme(next);
+  };
+
+  const toggleTheme = () => {
+    updateTheme(effectiveTheme === "dark" ? "light" : "dark");
   };
 
   useEffect(() => {
@@ -204,7 +216,6 @@ export function App({ initialMode, now = new Date() }: AppProps) {
     return (
       <ToastProvider>
         <main className="loading">
-          <div className="ambient-glow" aria-hidden="true" />
           <div className="brand-mark">PP</div>
           <p>Pripravujem PrepPulse…</p>
         </main>
@@ -259,17 +270,49 @@ export function App({ initialMode, now = new Date() }: AppProps) {
 
   return (
     <ToastProvider>
-      <div className="app-shell">
-        <div className="ambient-glow" aria-hidden="true" />
-        <aside className="sidebar">
-          <div className="brand">
-            <div className="brand-mark">PP</div>
-            <div>
-              <strong>PrepPulse</strong>
-              <small>Cut &amp; Lean Bulk PWA</small>
+      <ShellChromeContext.Provider
+        value={{
+          hasAppShell: true,
+          isDesktop,
+          effectiveTheme,
+          toggleTheme
+        }}
+      >
+        <div className="app-shell">
+          <aside className="sidebar">
+            <div className="brand">
+              <div className="brand-mark">PP</div>
+              <div>
+                <strong>PrepPulse</strong>
+                <small>Cut &amp; Lean Bulk PWA</small>
+              </div>
             </div>
-          </div>
-          <nav aria-label="Hlavná navigácia">
+            <nav aria-label="Hlavná navigácia">
+              {nav.map(([id, label]) => {
+                const Icon = navIcons[id];
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={screen === id ? "active" : ""}
+                    onClick={() => setScreen(id)}
+                  >
+                    <Icon size={17} aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+            <div className="sidebar-footer">
+              <ThemeToggle
+                effectiveTheme={effectiveTheme}
+                onToggle={toggleTheme}
+              />
+              {isDesktop && <SyncBadge />}
+            </div>
+          </aside>
+          <main className="content">{content}</main>
+          <nav className="bottom-nav" aria-label="Spodná navigácia">
             {nav.map(([id, label]) => {
               const Icon = navIcons[id];
               return (
@@ -285,26 +328,8 @@ export function App({ initialMode, now = new Date() }: AppProps) {
               );
             })}
           </nav>
-          <SyncBadge />
-        </aside>
-        <main className="content">{content}</main>
-        <nav className="bottom-nav" aria-label="Spodná navigácia">
-          {nav.map(([id, label]) => {
-            const Icon = navIcons[id];
-            return (
-              <button
-                key={id}
-                type="button"
-                className={screen === id ? "active" : ""}
-                onClick={() => setScreen(id)}
-              >
-                <Icon size={17} aria-hidden="true" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </div>
+        </div>
+      </ShellChromeContext.Provider>
     </ToastProvider>
   );
 }

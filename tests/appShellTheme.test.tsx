@@ -2,7 +2,11 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../src/app/App";
-import { applyThemeAndPhase, readStoredTheme, saveStoredTheme } from "../src/app/theme";
+import {
+  applyThemeAndPhase,
+  readStoredTheme,
+  saveStoredTheme
+} from "../src/app/theme";
 import { AuthGate } from "../src/app/ui/AuthGate";
 import { ToastProvider } from "../src/app/ui/Toast";
 import { useToast } from "../src/app/ui/toastContext";
@@ -23,7 +27,9 @@ describe("PrepPulse theme & phase attributes", () => {
     document.documentElement.removeAttribute("data-phase");
   });
 
-  it("applies dark/light theme and active nutrition phase attributes to documentElement", () => {
+  it("defaults to warm light paper mode and persists dark/light switches to localStorage", () => {
+    expect(readStoredTheme()).toBe("light");
+
     applyThemeAndPhase("dark", "cut");
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(document.documentElement.dataset.phase).toBe("cut");
@@ -31,6 +37,9 @@ describe("PrepPulse theme & phase attributes", () => {
     applyThemeAndPhase("light", "lean_bulk");
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(document.documentElement.dataset.phase).toBe("lean_bulk");
+
+    saveStoredTheme("dark");
+    expect(readStoredTheme()).toBe("dark");
 
     saveStoredTheme("light");
     expect(readStoredTheme()).toBe("light");
@@ -62,7 +71,7 @@ describe("AuthGate production offline availability", () => {
   });
 });
 
-describe("ToastProvider & 4-tab floating navigation", () => {
+describe("ToastProvider, single SyncBadge, theme toggle & 4-tab navigation", () => {
   beforeEach(() => localStorage.clear());
 
   it("displays toast notification when triggered", async () => {
@@ -77,12 +86,25 @@ describe("ToastProvider & 4-tab floating navigation", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Záznam bol uložený ✓");
   });
 
-  it("renders 4 floating navigation tabs (Dnes, Tréning, Progres, Profil) in demo mode", async () => {
+  it("renders 4 navigation tabs, a single Sync indicator, and toggles light/dark theme in localStorage", async () => {
+    const user = userEvent.setup();
     render(<App initialMode="demo" now={new Date("2026-11-24T12:00:00")} />);
 
     expect(await screen.findAllByRole("button", { name: /^Dnes$/i })).not.toHaveLength(0);
     expect(screen.getAllByRole("button", { name: /^Tréning$/i })).not.toHaveLength(0);
     expect(screen.getAllByRole("button", { name: /^Progres$/i })).not.toHaveLength(0);
     expect(screen.getAllByRole("button", { name: /^Profil$/i })).not.toHaveLength(0);
+
+    // Never render duplicate Sync indicators simultaneously
+    expect(screen.getAllByLabelText(/Stav synchronizácie:/i)).toHaveLength(1);
+
+    // Default theme is warm light mode; clicking toggle switches to dark and saves to localStorage
+    expect(document.documentElement.dataset.theme).toBe("light");
+    const toggleButtons = screen.getAllByRole("button", {
+      name: /Prepnúť na tmavý režim/i
+    });
+    await user.click(toggleButtons[0]!);
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(readStoredTheme()).toBe("dark");
   });
 });

@@ -67,7 +67,7 @@ export function DailyIntakeCard({
 
   return (
     <section
-      className="today-block intake-card"
+      className="surface-card today-block intake-card"
       aria-label="Denný kalorický a makro cieľ"
     >
       <div className="intake-heading">

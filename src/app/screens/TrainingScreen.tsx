@@ -17,7 +17,7 @@ import {
 } from "../components/ExerciseSwapSheet";
 import { RestTimerPill } from "../components/RestTimerPill";
 import { resolveNextTemplateId } from "../exercises";
-import { SyncBadge } from "../ui/SyncBadge";
+import { MobileHeaderTools } from "../ui/ThemeToggle";
 import { useToast } from "../ui/toastContext";
 
 function currentTimestampMs(): number {
@@ -230,22 +230,22 @@ export function TrainingScreen({
       <header className="screen-header">
         <div>
           <h1>Tréning{activeTemplate ? ` · ${activeTemplate.name}` : ""}</h1>
-          <p className="screen-subtitle">{formatDisplayDate(selectedDate)}</p>
+          <p className="screen-subtitle mono">{formatDisplayDate(selectedDate)}</p>
         </div>
-        <SyncBadge />
+        <MobileHeaderTools />
       </header>
 
       <div className="training-date-row">
-        <label htmlFor="workout-date-picker" style={{ display: "flex", alignItems: "center", gap: 8, margin: 0 }}>
-          <span>Dátum tréningu:</span>
+        <label htmlFor="workout-date-picker" className="training-date-label">
+          <span>Dátum tréningu</span>
           <input
             id="workout-date-picker"
             aria-label="Dátum tréningu"
             type="date"
+            className="mono"
             value={selectedDate}
             max={today}
             onChange={handleDateChange}
-            style={{ width: "auto", padding: "6px 10px" }}
           />
         </label>
         {selectedDate !== today && (
@@ -267,7 +267,7 @@ export function TrainingScreen({
       {/* 1-Tap Template Picker */}
       <section aria-label="Šablóny tréningu" className="training-picker">
         <div className="exercise-bar-row">
-          <span className="eyebrow" style={{ marginBottom: 0 }}>
+          <span className="section-kicker" style={{ marginBottom: 0 }}>
             Šablóny
           </span>
           <button
@@ -315,7 +315,8 @@ export function TrainingScreen({
         <section className="training-picker" aria-label="Výber cviku">
           <div className="exercise-bar-row">
             <span className="exercise-position">
-              Cvik {safeIndex + 1} z {resolvedSlots.length}
+              Cvik <span className="mono">{safeIndex + 1}</span> z{" "}
+              <span className="mono">{resolvedSlots.length}</span>
             </span>
             <RestTimerPill restartTrigger={timerTrigger} />
           </div>
@@ -345,8 +346,17 @@ export function TrainingScreen({
                   onFocus={(event) => revealPill(event.currentTarget)}
                   onClick={() => setActiveExIndex(idx)}
                 >
-                  {idx + 1}. {slot.exercise.name}
-                  {isAllDone ? " ✓" : completedCount > 0 ? ` (${completedCount})` : ""}
+                  <span className="mono">{idx + 1}.</span> {slot.exercise.name}
+                  {isAllDone ? (
+                    " ✓"
+                  ) : completedCount > 0 ? (
+                    <>
+                      {" "}
+                      (<span className="mono">{completedCount}</span>)
+                    </>
+                  ) : (
+                    ""
+                  )}
                 </button>
               );
             })}
@@ -371,9 +381,9 @@ export function TrainingScreen({
           onSetCompleted={() => setTimerTrigger((n) => n + 1)}
         />
       ) : (
-        <section className="card-glass panel">
+        <section className="surface-card panel section-stack">
           <h2>Žiadne cviky v šablóne</h2>
-          <p style={{ color: "var(--muted)", fontSize: "0.84rem" }}>
+          <p style={{ color: "var(--text-secondary)", fontSize: "0.875rem", margin: 0 }}>
             Pridaj do dnešného tréningu alebo šablóny svoj prvý cvik.
           </p>
           <button
