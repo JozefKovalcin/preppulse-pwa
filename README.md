@@ -7,7 +7,7 @@
 **Evidence-based Cut, Lean Bulk & Maintenance Progressive Web App with 14-day OLS weight regression, adaptive TDEE, and fast hypertrophy logging.**
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-preppulse--pwa.web.app-216648?style=flat-square&logo=firebase&logoColor=white)](https://preppulse-pwa.web.app)
-[![CI](https://github.com/JozefKovalcin/workout-progress-tracking-pwa/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/JozefKovalcin/workout-progress-tracking-pwa/actions/workflows/ci.yml)
+[![CI](https://github.com/JozefKovalcin/preppulse-pwa/actions/workflows/ci.yml/badge.svg?style=flat-square)](https://github.com/JozefKovalcin/preppulse-pwa/actions/workflows/ci.yml)
 [![React 19](https://img.shields.io/badge/React-19-26568C?style=flat-square&logo=react&logoColor=white)](https://react.dev)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-26568C?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Vite](https://img.shields.io/badge/Vite-8-966414?style=flat-square&logo=vite&logoColor=white)](https://vite.dev)
@@ -159,8 +159,8 @@ Calm, glare-free surfaces with semantic status colors, `Space Grotesk` UI typogr
 ### Run Locally (Offline Mode)
 
 ```bash
-git clone https://github.com/JozefKovalcin/workout-progress-tracking-pwa.git
-cd workout-progress-tracking-pwa
+git clone https://github.com/JozefKovalcin/preppulse-pwa.git
+cd preppulse-pwa
 pnpm install
 cp .env.example .env
 pnpm dev
