@@ -98,13 +98,22 @@ describe("ToastProvider, single SyncBadge, theme toggle & 4-tab navigation", () 
     // Never render duplicate Sync indicators simultaneously
     expect(screen.getAllByLabelText(/Stav synchronizácie:/i)).toHaveLength(1);
 
-    // Default theme is warm light mode; clicking toggle switches to dark and saves to localStorage
+    // Default theme is warm light mode; sidebar toggle pairs Sun icon with Režim: Svetlý
     expect(document.documentElement.dataset.theme).toBe("light");
-    const toggleButtons = screen.getAllByRole("button", {
-      name: /Prepnúť na tmavý režim/i
-    });
-    await user.click(toggleButtons[0]!);
+    const sidebarToggle = screen
+      .getAllByRole("button", { name: /Prepnúť na tmavý režim/i })
+      .find((btn) => btn.textContent?.includes("Režim: Svetlý"))!;
+    expect(sidebarToggle).toBeDefined();
+    expect(sidebarToggle.querySelector(".lucide-sun")).not.toBeNull();
+
+    await user.click(sidebarToggle);
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(readStoredTheme()).toBe("dark");
+
+    const darkSidebarToggle = screen
+      .getAllByRole("button", { name: /Prepnúť na svetlý režim/i })
+      .find((btn) => btn.textContent?.includes("Režim: Tmavý"))!;
+    expect(darkSidebarToggle).toBeDefined();
+    expect(darkSidebarToggle.querySelector(".lucide-moon")).not.toBeNull();
   });
 });

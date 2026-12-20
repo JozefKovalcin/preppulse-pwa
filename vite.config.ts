@@ -7,24 +7,28 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["logo.svg"],
+      includeAssets: ["favicon.svg", "icon-192.png", "icon-512.png", "og-banner.png"],
       manifest: {
         lang: "sk",
         name: "PrepPulse – Tréningová & Nutričná PWA",
         short_name: "PrepPulse",
         description: "Osobný Cut & Lean Bulk kouč a rýchly tréningový log",
-        theme_color: "#E8E3D9",
-        background_color: "#E8E3D9",
+        theme_color: "#141413",
+        background_color: "#141413",
         display: "standalone",
         start_url: "/",
         icons: [
-          { src: "/pwa-192x192.png", sizes: "192x192", type: "image/png" },
-          { src: "/pwa-512x512.png", sizes: "512x512", type: "image/png" },
           {
-            src: "/maskable-icon-512x512.png",
+            src: "/icon-192.png",
+            sizes: "192x192",
+            type: "image/png",
+            purpose: "any maskable"
+          },
+          {
+            src: "/icon-512.png",
             sizes: "512x512",
             type: "image/png",
-            purpose: "maskable"
+            purpose: "any maskable"
           }
         ]
       },

@@ -91,6 +91,46 @@ function workoutRir(set: TopSet): number {
   return best ? best.rir : set.rir;
 }
 
+function compareTopSetsAsc(a: TopSet, b: TopSet): number {
+  return (
+    a.date.localeCompare(b.date) ||
+    a.updatedAtMs - b.updatedAtMs ||
+    a.id.localeCompare(b.id)
+  );
+}
+
+export function findWorkoutOnDate(
+  sets: TopSet[],
+  exerciseId: string,
+  onDate: LocalDate
+): TopSet | undefined {
+  return [...sets]
+    .filter(
+      (item) =>
+        item.exerciseId === exerciseId &&
+        item.date === onDate &&
+        completedWorkingSets(item).length > 0
+    )
+    .sort(compareTopSetsAsc)
+    .at(-1);
+}
+
+export function findLatestPreviousWorkout(
+  sets: TopSet[],
+  exerciseId: string,
+  beforeDate: LocalDate
+): TopSet | undefined {
+  return [...sets]
+    .filter(
+      (item) =>
+        item.exerciseId === exerciseId &&
+        item.date < beforeDate &&
+        completedWorkingSets(item).length > 0
+    )
+    .sort(compareTopSetsAsc)
+    .at(-1);
+}
+
 function percentChange(current: TopSet, previous: TopSet): number {
   const prevVal = workoutE1Rm(previous);
   if (!Number.isFinite(prevVal) || prevVal <= 0) return 0;
@@ -124,12 +164,74 @@ function weightNearDate(
   return valid.at(-1)?.weightKg ?? null;
 }
 
+function fmtSkNum(value: number, maximumFractionDigits = 2): string {
+  return value.toLocaleString("sk-SK", { maximumFractionDigits });
+}
+
 function fmtSetBrief(set: TopSet): string {
   const best = bestCompletedSet(completedWorkingSets(set));
   const w = best?.weightKg ?? set.weightKg;
   const r = best?.reps ?? set.reps;
   const rir = best?.rir ?? set.rir;
-  return `${w} kg × ${r} @ RIR ${rir}`;
+  return `${fmtSkNum(w)} kg × ${r} @ RIR ${fmtSkNum(rir)}`;
+}
+
+function formatSetComparisonDelta(
+  current: TopSet,
+  previous: TopSet,
+  deltaPrevPct: number
+): string {
+  const currBest = bestCompletedSet(completedWorkingSets(current));
+  const prevBest = bestCompletedSet(completedWorkingSets(previous));
+  const currW = currBest?.weightKg ?? current.weightKg;
+  const prevW = prevBest?.weightKg ?? previous.weightKg;
+  const currR = currBest?.reps ?? current.reps;
+  const prevR = prevBest?.reps ?? previous.reps;
+
+  const weightDiff = Math.round((currW - prevW) * 100) / 100;
+  const repsDiff = currR - prevR;
+  const parts: string[] = [];
+
+  if (weightDiff !== 0) {
+    const sign = weightDiff > 0 ? "+" : "−";
+    parts.push(`váha ${sign}${fmtSkNum(Math.abs(weightDiff))} kg`);
+  }
+  if (repsDiff !== 0) {
+    const sign = repsDiff > 0 ? "+" : "−";
+    parts.push(`opak. ${sign}${Math.abs(repsDiff)}`);
+  }
+
+  const roundedPct = Math.round(deltaPrevPct * 10) / 10;
+  const pctSign = roundedPct > 0 ? "+" : roundedPct < 0 ? "−" : "";
+  const pctFormatted = Math.abs(roundedPct).toLocaleString("sk-SK", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1
+  });
+  parts.push(`e1RM ${pctSign}${pctFormatted} %`);
+
+  return `(${parts.join(", ")})`;
+}
+
+function resolvePhaseBaseline(
+  priorSets: TopSet[],
+  phaseStartedAtDate: LocalDate
+): TopSet | undefined {
+  if (priorSets.length === 0) return undefined;
+  const phaseWindowEnd = toLocalDate(
+    addDays(fromLocalDate(phaseStartedAtDate), 13)
+  );
+  const earlyPhaseSets = priorSets.filter(
+    (item) => item.date >= phaseStartedAtDate && item.date <= phaseWindowEnd
+  );
+  const prePhaseSet = priorSets
+    .filter((item) => item.date < phaseStartedAtDate)
+    .at(-1);
+
+  return earlyPhaseSets.length > 0
+    ? earlyPhaseSets.reduce((best, candidate) =>
+        workoutE1Rm(candidate) > workoutE1Rm(best) ? candidate : best
+      )
+    : prePhaseSet ?? priorSets[0];
 }
 
 export function evaluateExerciseInPhase(params: {
@@ -139,9 +241,17 @@ export function evaluateExerciseInPhase(params: {
   phase: NutritionPhase;
   phaseStartedAtDate: LocalDate;
   asOfDate: LocalDate;
+  requireSessionOnAsOfDate?: boolean;
 }): ExercisePhaseEvaluation {
-  const { exerciseId, sets, dailyEntries, phase, phaseStartedAtDate, asOfDate } =
-    params;
+  const {
+    exerciseId,
+    sets,
+    dailyEntries,
+    phase,
+    phaseStartedAtDate,
+    asOfDate,
+    requireSessionOnAsOfDate = false
+  } = params;
   const end = fromLocalDate(asOfDate);
   const exerciseSets = [...sets]
     .filter(
@@ -150,20 +260,63 @@ export function evaluateExerciseInPhase(params: {
         fromLocalDate(item.date) <= end &&
         completedWorkingSets(item).length > 0
     )
-    .sort(
-      (a, b) =>
-        a.date.localeCompare(b.date) ||
-        a.updatedAtMs - b.updatedAtMs ||
-        a.id.localeCompare(b.id)
+    .sort(compareTopSetsAsc);
+
+  if (requireSessionOnAsOfDate) {
+    const currentOnDate = exerciseSets
+      .filter((item) => item.date === asOfDate)
+      .at(-1);
+    const priorToDate = exerciseSets.filter((item) => item.date < asOfDate);
+    const latestPrev = priorToDate.at(-1);
+    const baselineForPending = resolvePhaseBaseline(
+      priorToDate,
+      phaseStartedAtDate
     );
 
-  const current = exerciseSets.at(-1);
-  const previous = exerciseSets.length >= 2 ? exerciseSets.at(-2) : undefined;
-  const beforePrevious =
-    exerciseSets.length >= 3 ? exerciseSets.at(-3) : undefined;
+    if (!currentOnDate) {
+      let detailText = "Zatiaľ bez histórie cviku.";
+      if (latestPrev) {
+        const baseNote =
+          baselineForPending && baselineForPending.id !== latestPrev.id
+            ? ` · Štart fázy (${formatDisplayDate(baselineForPending.date)}): ${fmtSetBrief(baselineForPending)}`
+            : "";
+        detailText = `Minule (${formatDisplayDate(latestPrev.date)}): ${fmtSetBrief(latestPrev)}${baseNote}`;
+      }
+      return {
+        exerciseId,
+        previous: latestPrev,
+        phaseBaseline: baselineForPending,
+        status: "no_data",
+        tone: "neutral",
+        badgeLabel: latestPrev ? "Pripravené na sériu" : "Zbieraj dáta",
+        deltaPrevPct: null,
+        deltaBaselinePct: null,
+        relativeStrengthDeltaPct: null,
+        detailText,
+        suggestionText: latestPrev
+          ? phase === "lean_bulk"
+            ? "Potvrď dnešné série s cieľom pridať opakovanie alebo váhu."
+            : "Potvrď dnešnú sériu pre vyhodnotenie oproti minulému tréningu."
+          : phase === "lean_bulk"
+            ? "Zapíš prvý tréning pre nastavenie cieľa progresu."
+            : "Po druhom tréningu vyhodnotíme udržanie sily vo fáze."
+      };
+    }
+  }
+
+  const current = requireSessionOnAsOfDate
+    ? exerciseSets.filter((item) => item.date === asOfDate).at(-1)
+    : exerciseSets.at(-1);
+  const priorSets = requireSessionOnAsOfDate
+    ? exerciseSets.filter((item) => item.date < asOfDate)
+    : exerciseSets.slice(0, -1);
+  const previous = priorSets.at(-1);
+  const beforePrevious = priorSets.length >= 2 ? priorSets.at(-2) : undefined;
 
   if (!current || !previous) {
-    const prevHint = current ? `Posledný záznam: ${fmtSetBrief(current)}` : "Zatiaľ bez histórie cviku.";
+    const prevHint = current
+      ? `Posledný záznam (${formatDisplayDate(current.date)}): ${fmtSetBrief(current)}`
+      : "Zatiaľ bez histórie cviku.";
     return {
       exerciseId,
       current,
@@ -181,23 +334,7 @@ export function evaluateExerciseInPhase(params: {
     };
   }
 
-  const phaseWindowEnd = toLocalDate(
-    addDays(fromLocalDate(phaseStartedAtDate), 13)
-  );
-  const priorSets = exerciseSets.slice(0, -1);
-  const earlyPhaseSets = priorSets.filter(
-    (item) => item.date >= phaseStartedAtDate && item.date <= phaseWindowEnd
-  );
-  const prePhaseSet = priorSets
-    .filter((item) => item.date < phaseStartedAtDate)
-    .at(-1);
-
-  const phaseBaseline =
-    earlyPhaseSets.length > 0
-      ? earlyPhaseSets.reduce((best, candidate) =>
-          workoutE1Rm(candidate) > workoutE1Rm(best) ? candidate : best
-        )
-      : prePhaseSet ?? priorSets[0];
+  const phaseBaseline = resolvePhaseBaseline(priorSets, phaseStartedAtDate);
 
   const deltaPrevPct = percentChange(current, previous);
   const deltaBaselinePct = phaseBaseline
@@ -207,7 +344,7 @@ export function evaluateExerciseInPhase(params: {
   const baseWeight = phaseBaseline
     ? weightNearDate(dailyEntries, phaseBaseline.date)
     : null;
-    const currWeight = weightNearDate(dailyEntries, current.date);
+  const currWeight = weightNearDate(dailyEntries, current.date);
   const relativeStrengthDeltaPct =
     phaseBaseline &&
     baseWeight !== null &&
@@ -227,13 +364,15 @@ export function evaluateExerciseInPhase(params: {
     ? percentChange(previous, phaseBaseline)
     : null;
 
-  const weightDeltaNote =
-    baseWeight !== null && currWeight !== null
-      ? ` (váha ${(currWeight - baseWeight) >= 0 ? "+" : ""}${(currWeight - baseWeight).toFixed(1)} kg)`
-      : "";
-  const contextDetail = phaseBaseline
-    ? `Minule: ${fmtSetBrief(previous)} · Štart fázy (${formatDisplayDate(phaseBaseline.date)}): ${fmtSetBrief(phaseBaseline)}${weightDeltaNote}`
-    : `Minule: ${fmtSetBrief(previous)}`;
+  const currentPrefix =
+    current.date === asOfDate
+      ? "Dnes"
+      : `Naposledy (${formatDisplayDate(current.date)})`;
+  const deltaNote = formatSetComparisonDelta(current, previous, deltaPrevPct);
+  const baselineNote = phaseBaseline
+    ? ` · Štart fázy (${formatDisplayDate(phaseBaseline.date)}): ${fmtSetBrief(phaseBaseline)}`
+    : "";
+  const contextDetail = `${currentPrefix}: ${fmtSetBrief(current)} · Minule: ${fmtSetBrief(previous)} ${deltaNote}${baselineNote}`;
 
   if (phase === "cut" || phase === "maintenance") {
     const isTwoStepDrop =
@@ -320,7 +459,8 @@ export function evaluateExerciseInPhase(params: {
       tone: "warning",
       badgeLabel: "Mierny výkyv · sleduj ďalší tréning",
       detailText: contextDetail,
-      suggestionText: "Jednorazový pokles v diéte je bežný; potvrď trend ďalším tréningom."
+      suggestionText:
+        "Jednorazový pokles v diéte je bežný; potvrď trend ďalším tréningom."
     };
   }
 
@@ -328,7 +468,7 @@ export function evaluateExerciseInPhase(params: {
   const bestPrev = bestCompletedSet(completedWorkingSets(previous));
   const bestWeight = bestPrev?.weightKg ?? previous.weightKg;
   const bestReps = bestPrev?.reps ?? previous.reps;
-  const bulkPrompt = `Cieľ v bulku: skús +1 opak. (${bestWeight} kg × ${bestReps + 1}) alebo +2,5 kg`;
+  const bulkPrompt = `Cieľ v bulku: skús +1 opak. (${fmtSkNum(bestWeight)} kg × ${bestReps + 1}) alebo +2,5 kg`;
 
   if (
     deltaPrevPct <= -2.5 &&

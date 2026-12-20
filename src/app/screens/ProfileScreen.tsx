@@ -4,9 +4,12 @@ import { formatSlovakDate } from "../../domain/date";
 import { estimatePhaseInitialTargets } from "../../domain/nutrition";
 import {
   defaultPresetForPhase,
+  formatRateRangeSk,
+  hasCustomTargetRateOverride,
   PHASE_PRESETS,
   presetsForPhase,
-  resolveDailyEntryCalories
+  resolveDailyEntryCalories,
+  resolveTargetRateRange
 } from "../../domain/phasePresets";
 import type {
   DailyEntry,
@@ -77,6 +80,8 @@ export function ProfileScreen(props: ProfileScreenProps) {
   const profileSyncKey = [
     p.phase,
     p.preset,
+    p.customTargetMinPct ?? "",
+    p.customTargetMaxPct ?? "",
     p.dailyTargets.calories,
     p.dailyTargets.proteinGrams,
     p.dailyTargets.carbsGrams,
@@ -111,8 +116,12 @@ function ProfileScreenBody({
   const { showToast } = useToast();
   const profile = snapshot.profile!;
 
+  const hasImportedCustomRate = hasCustomTargetRateOverride(profile);
   const [phase, setPhase] = useState<NutritionPhase>(profile.phase);
   const [preset, setPreset] = useState<PhasePresetId>(profile.preset);
+  const [keepCustomRate, setKeepCustomRate] = useState<boolean>(
+    hasImportedCustomRate
+  );
   const [calories, setCalories] = useState(String(profile.dailyTargets.calories));
   const [protein, setProtein] = useState(String(profile.dailyTargets.proteinGrams));
   const [carbs, setCarbs] = useState(String(Math.round(profile.dailyTargets.carbsGrams)));
@@ -179,6 +188,7 @@ function ProfileScreenBody({
 
   const selectPhase = (nextPhase: NutritionPhase) => {
     setPhase(nextPhase);
+    setKeepCustomRate(false);
     if (PHASE_PRESETS[preset]?.phase !== nextPhase) {
       setPreset(defaultPresetForPhase(nextPhase));
     }
@@ -189,6 +199,9 @@ function ProfileScreenBody({
       ...profile,
       phase,
       preset,
+      ...(keepCustomRate && phase === profile.phase
+        ? {}
+        : { customTargetMinPct: undefined, customTargetMaxPct: undefined }),
       calorieFloorKcal: parseNum(floor) ?? 1400,
       sexForEquation: sex === "male" || sex === "female" ? sex : undefined,
       ageYears: parseNum(age) !== undefined ? Math.round(parseNum(age)!) : undefined,
@@ -208,6 +221,7 @@ function ProfileScreenBody({
       experienceYears,
       floor,
       height,
+      keepCustomRate,
       measuredRmr,
       phase,
       preset,
@@ -239,7 +253,7 @@ function ProfileScreenBody({
       fatGrams: Math.round(parseNum(fat) ?? 0)
     };
     const phaseChanged = phase !== profile.phase;
-    const presetChanged = preset !== profile.preset;
+    const clearCustomRate = phaseChanged || !keepCustomRate;
     const targetsChanged =
       dailyTargets.calories !== profile.dailyTargets.calories ||
       dailyTargets.proteinGrams !== profile.dailyTargets.proteinGrams ||
@@ -252,7 +266,7 @@ function ProfileScreenBody({
       phase,
       preset,
       phaseStartedAtDate: phaseChanged ? today : profile.phaseStartedAtDate,
-      ...(phaseChanged || presetChanged
+      ...(clearCustomRate
         ? {
             customTargetMinPct: undefined,
             customTargetMaxPct: undefined
@@ -581,12 +595,30 @@ function ProfileScreenBody({
           <span>Vedecké odporúčané pásmo (podľa štúdií)</span>
           <select
             id="prof-preset"
-            value={preset}
-            onChange={(e) => setPreset(e.target.value as PhasePresetId)}
+            value={
+              keepCustomRate && hasImportedCustomRate && phase === profile.phase
+                ? "__custom__"
+                : preset
+            }
+            onChange={(e) => {
+              if (e.target.value === "__custom__") {
+                setKeepCustomRate(true);
+                setPreset(profile.preset);
+              } else {
+                setKeepCustomRate(false);
+                setPreset(e.target.value as PhasePresetId);
+              }
+            }}
           >
+            {hasImportedCustomRate && phase === profile.phase && (
+              <option value="__custom__">
+                {PHASE_PRESETS[profile.preset]?.label ?? "Vlastné pásmo"} · vlastné (
+                {formatRateRangeSk(resolveTargetRateRange(profile))})
+              </option>
+            )}
             {presetsForPhase(phase).map((p) => (
               <option key={p.id} value={p.id}>
-                {p.label} ({p.rateRangePctPerWeek[0]} až {p.rateRangePctPerWeek[1]} %/týž.)
+                {p.label} ({formatRateRangeSk(p.rateRangePctPerWeek)})
               </option>
             ))}
           </select>
@@ -696,13 +728,13 @@ function ProfileScreenBody({
               <div className="science-band-item" style={{ flexWrap: "wrap" }}>
                 <div>
                   <strong style={{ fontSize: "0.875rem", color: "var(--text-primary)" }}>
-                    Odhad TDEE: ~<span className="mono">{initialEstimate.tdeeKcal}</span> kcal → návrh{" "}
-                    <span className="mono">{initialEstimate.dailyTargets.calories}</span> kcal
+                    Odhad TDEE: ~<span className="mono">{initialEstimate.tdeeKcal.toLocaleString("sk-SK")}</span> kcal → návrh{" "}
+                    <span className="mono">{initialEstimate.dailyTargets.calories.toLocaleString("sk-SK")}</span> kcal
                   </strong>
                   <small className="mono" style={{ display: "block" }}>
-                    {initialEstimate.dailyTargets.proteinGrams}P ·{" "}
-                    {initialEstimate.dailyTargets.carbsGrams}S ·{" "}
-                    {initialEstimate.dailyTargets.fatGrams}T
+                    {initialEstimate.dailyTargets.proteinGrams.toLocaleString("sk-SK")}P ·{" "}
+                    {initialEstimate.dailyTargets.carbsGrams.toLocaleString("sk-SK")}S ·{" "}
+                    {initialEstimate.dailyTargets.fatGrams.toLocaleString("sk-SK", { maximumFractionDigits: 1 })}T
                   </small>
                 </div>
                 <button
@@ -893,13 +925,38 @@ function ProfileScreenBody({
                         <td>{dateLabel}</td>
                         <td>
                           {entry.weightKg !== undefined
-                            ? entry.weightKg.toFixed(1)
+                            ? entry.weightKg.toLocaleString("sk-SK", {
+                                minimumFractionDigits: 1,
+                                maximumFractionDigits: 1
+                              })
                             : "—"}
                         </td>
-                        <td>{resolvedKcal ?? "—"}</td>
-                        <td>{entry.proteinGrams ?? "—"}</td>
-                        <td>{entry.carbsGrams ?? "—"}</td>
-                        <td>{entry.fatGrams ?? "—"}</td>
+                        <td>
+                          {resolvedKcal !== undefined
+                            ? resolvedKcal.toLocaleString("sk-SK")
+                            : "—"}
+                        </td>
+                        <td>
+                          {entry.proteinGrams !== undefined
+                            ? entry.proteinGrams.toLocaleString("sk-SK", {
+                                maximumFractionDigits: 1
+                              })
+                            : "—"}
+                        </td>
+                        <td>
+                          {entry.carbsGrams !== undefined
+                            ? entry.carbsGrams.toLocaleString("sk-SK", {
+                                maximumFractionDigits: 1
+                              })
+                            : "—"}
+                        </td>
+                        <td>
+                          {entry.fatGrams !== undefined
+                            ? entry.fatGrams.toLocaleString("sk-SK", {
+                                maximumFractionDigits: 1
+                              })
+                            : "—"}
+                        </td>
                         <td>
                           {isConfirming ? (
                             <>

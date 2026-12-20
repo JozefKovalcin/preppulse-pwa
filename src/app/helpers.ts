@@ -78,13 +78,16 @@ export const average = (values: Array<number | undefined>) => {
 };
 
 export const fmt = (value: number | null, suffix = "") =>
-  value === null || !Number.isFinite(value) ? "—" : `${value.toFixed(1)}${suffix}`;
+  value === null || !Number.isFinite(value)
+    ? "—"
+    : `${value.toFixed(1).replace(".", ",")}${suffix}`;
 
 export const trend = (values: Array<number | undefined>, suffix: string) => {
   const valid = values.filter((value): value is number => Number.isFinite(value));
   if (valid.length < 2) return "zbieraj merania";
   const change = valid.at(-1)! - valid[0];
-  return `trend ${change >= 0 ? "+" : ""}${change.toFixed(1)} ${suffix}`;
+  const sign = change < 0 ? "−" : "+";
+  return `trend ${sign}${Math.abs(change).toFixed(1).replace(".", ",")} ${suffix}`;
 };
 
 export function dailyTargetForDate(

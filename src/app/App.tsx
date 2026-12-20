@@ -21,6 +21,7 @@ import {
   saveStoredTheme
 } from "./theme";
 import { AuthGate } from "./ui/AuthGate";
+import { BrandMark } from "./ui/BrandMark";
 import {
   ShellChromeContext,
   useIsDesktopViewport
@@ -216,7 +217,7 @@ export function App({ initialMode, now = new Date() }: AppProps) {
     return (
       <ToastProvider>
         <main className="loading">
-          <div className="brand-mark">PP</div>
+          <BrandMark />
           <p>Pripravujem PrepPulse…</p>
         </main>
       </ToastProvider>
@@ -281,7 +282,7 @@ export function App({ initialMode, now = new Date() }: AppProps) {
         <div className="app-shell">
           <aside className="sidebar">
             <div className="brand">
-              <div className="brand-mark">PP</div>
+              <BrandMark />
               <div>
                 <strong>PrepPulse</strong>
                 <small>Cut &amp; Lean Bulk PWA</small>

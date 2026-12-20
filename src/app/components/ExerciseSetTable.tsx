@@ -3,7 +3,9 @@ import {
   bestCompletedSet,
   calculateE1Rm,
   completedWorkingSets,
-  evaluateExerciseInPhase
+  evaluateExerciseInPhase,
+  findLatestPreviousWorkout,
+  findWorkoutOnDate
 } from "../../domain/performance";
 import type {
   DailyEntry,
@@ -44,6 +46,10 @@ interface SetDraft {
   completed: boolean;
 }
 
+function fmtNumSk(value: number): string {
+  return value.toLocaleString("sk-SK", { maximumFractionDigits: 2 });
+}
+
 function buildInitialDrafts(
   current: TopSet | undefined,
   latestPrevious: TopSet | undefined,
@@ -52,7 +58,7 @@ function buildInitialDrafts(
 ): SetDraft[] {
   const prevSets = latestPrevious ? completedWorkingSets(latestPrevious) : [];
   const fmtPrev = (s: WorkingSet | undefined) =>
-    s ? `${s.weightKg}×${s.reps} @${s.rir}` : "—";
+    s ? `${fmtNumSk(s.weightKg)}×${s.reps} @${fmtNumSk(s.rir)}` : "—";
 
   if (current && current.sets && current.sets.length > 0) {
     const savedRows: SetDraft[] = current.sets.map((s, idx) => ({
@@ -135,12 +141,12 @@ export function ExerciseSetTable(props: ExerciseSetTableProps) {
     selectedDate,
     topSets
   } = props;
-  const current = topSets.find(
-    (item) => item.date === selectedDate && item.exerciseId === exercise.id
+  const current = findWorkoutOnDate(topSets, exercise.id, selectedDate);
+  const latestPrevious = findLatestPreviousWorkout(
+    topSets,
+    exercise.id,
+    selectedDate
   );
-  const latestPrevious = [...topSets]
-    .filter((item) => item.exerciseId === exercise.id && item.date < selectedDate)
-    .sort((a, b) => b.date.localeCompare(a.date))[0];
   const syncKey = `${selectedDate}__${exercise.id}`;
 
   return (
@@ -335,7 +341,8 @@ function ExerciseSetTableBody({
     dailyEntries,
     phase,
     phaseStartedAtDate,
-    asOfDate: selectedDate
+    asOfDate: selectedDate,
+    requireSessionOnAsOfDate: true
   });
 
   const bannerToneClass =

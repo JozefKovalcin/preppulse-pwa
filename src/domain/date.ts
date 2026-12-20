@@ -6,11 +6,11 @@ export function toLocalDate(date: Date): LocalDate {
 }
 
 export function formatDisplayDate(value: LocalDate): string {
-  return format(fromLocalDate(value), "dd/MM/yyyy");
+  return format(fromLocalDate(value), "dd. MM. yyyy");
 }
 
 export function formatSlovakDate(value: LocalDate): string {
-  return format(fromLocalDate(value), "d. M. yyyy");
+  return format(fromLocalDate(value), "dd. MM. yyyy");
 }
 
 export function isLocalDate(value: string): value is LocalDate {

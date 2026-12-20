@@ -139,6 +139,29 @@ export function resolveTargetRateRange(
   return preset.rateRangePctPerWeek;
 }
 
+export function hasCustomTargetRateOverride(
+  profile: Pick<TrackerProfile, "preset" | "customTargetMinPct" | "customTargetMaxPct">
+): boolean {
+  const preset = PHASE_PRESETS[profile.preset] ?? PHASE_PRESETS.cut_lean;
+  const resolved = resolveTargetRateRange(profile);
+  return (
+    resolved[0] !== preset.rateRangePctPerWeek[0] ||
+    resolved[1] !== preset.rateRangePctPerWeek[1]
+  );
+}
+
+export function formatSignedRateBoundSk(value: number): string {
+  const sign = value < 0 ? "−" : value > 0 ? "+" : "";
+  return `${sign}${Math.abs(value).toLocaleString("sk-SK", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  })}`;
+}
+
+export function formatRateRangeSk(range: [number, number]): string {
+  return `${formatSignedRateBoundSk(range[0])} až ${formatSignedRateBoundSk(range[1])} % / týž.`;
+}
+
 export interface RecommendedMacroRanges {
   proteinMinG: number;
   proteinMaxG: number;

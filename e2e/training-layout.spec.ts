@@ -25,25 +25,32 @@ test("long workouts stay centered and all controls are reachable", async ({ page
   });
   await page.reload();
   await page.getByRole("button", { name: /^Tréning$/ }).click();
+  const workspace = page.locator(".training-workspace");
   const card = page.locator(".workout-card");
+  const exerciseStrip = page.getByRole("group", { name: "Cviky tréningu" });
   await expect(card).toBeVisible();
 
   for (const width of [1440, 360, 390, 959, 960, 2752, 3440]) {
     await page.setViewportSize({ width, height: 900 });
-    const layout = await card.evaluate((element) => {
-      const { left, right, width: cardWidth } = element.getBoundingClientRect();
+    const layout = await workspace.evaluate((element) => {
+      const { left, right, width: workspaceWidth } = element.getBoundingClientRect();
       const { right: sidebarEdge } = document.querySelector(".sidebar")!.getBoundingClientRect();
       const header = document.querySelector(".screen-header")!.getBoundingClientRect();
+      const stripRect = element.querySelector(".exercise-list-strip")!.getBoundingClientRect();
+      const cardRect = element.querySelector(".workout-card")!.getBoundingClientRect();
       return {
-        cardWidth,
+        workspaceWidth,
         available: document.querySelector(".screen")!.clientWidth,
         centerOffset: (left - sidebarEdge - (innerWidth - right)) / 2,
-        headerOverflow: header.right - right
+        headerOverflow: header.right - right,
+        isTwoColumn: stripRect.right <= cardRect.left + 1 && Math.abs(stripRect.top - cardRect.top) <= 4
       };
     });
     expect(Math.abs(layout.centerOffset), `${width} px: ${JSON.stringify(layout)}`).toBeLessThanOrEqual(1);
-    expect(layout.cardWidth).toBeLessThanOrEqual(layout.available);
+    expect(layout.workspaceWidth).toBeLessThanOrEqual(layout.available);
     expect(layout.headerOverflow).toBeLessThanOrEqual(1);
+    expect(layout.isTwoColumn).toBe(width >= 768);
+    await expect(exerciseStrip).toBeVisible();
   }
 
   for (const width of [1440, 390]) {

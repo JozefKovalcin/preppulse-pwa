@@ -343,8 +343,8 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
                   <strong style={{ fontSize: "0.875rem", color: "var(--text-primary)" }}>
                     ● Cut · Ochrana svalov
                   </strong>
-                  <p style={{ margin: "3px 0 0", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-                    Garthe 2011, Helms 2014 · P: <span className="mono">2,3–3,1</span> g/kg FFM
+                  <p style={{ margin: "3px 0 0", fontSize: "0.78rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>
+                    Garthe 2011, Helms 2014 · P: 2,3–3,1 g/kg FFM
                   </p>
                 </div>
                 <span className="status-pill status-good mono">−0,4 až −0,9%</span>
@@ -355,8 +355,8 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
                   <strong style={{ fontSize: "0.875rem", color: "var(--text-primary)" }}>
                     ● Lean Bulk · Minimum tuku
                   </strong>
-                  <p style={{ margin: "3px 0 0", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-                    Helms 2023, Iraki 2019 · P: <span className="mono">1,6–2,2</span> g/kg
+                  <p style={{ margin: "3px 0 0", fontSize: "0.78rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>
+                    Helms 2023, Iraki 2019 · P: 1,6–2,2 g/kg
                   </p>
                 </div>
                 <span className="status-pill status-info mono">
@@ -369,8 +369,8 @@ export function ProgressScreen({ snapshot, today }: ProgressScreenProps) {
                   <strong style={{ fontSize: "0.875rem", color: "var(--text-primary)" }}>
                     ● Maintenance · Prechod
                   </strong>
-                  <p style={{ margin: "3px 0 0", fontSize: "0.78rem", color: "var(--text-secondary)" }}>
-                    Stabilizácia glykogénu a TDEE (<span className="mono">2–4</span> týž.)
+                  <p style={{ margin: "3px 0 0", fontSize: "0.78rem", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>
+                    Stabilizácia glykogénu a TDEE (2–4 týž.)
                   </p>
                 </div>
                 <span className="status-pill mono">±0,15%</span>

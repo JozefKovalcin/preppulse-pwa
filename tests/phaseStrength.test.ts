@@ -168,6 +168,58 @@ describe("evaluateExerciseInPhase", () => {
     expect(progressedBulk.status).toBe("progressed");
     expect(progressedBulk.tone).toBe("positive");
   });
+
+  it("keeps session evaluation aligned with latest previous workout before today's sets are checked and computes exact set deltas once checked", () => {
+    const beltSquatHistory = [
+      makeWorkout("belt-squat", "2026-08-14", [{ w: 140, r: 8, rir: 1 }]),
+      makeWorkout("belt-squat", "2026-12-10", [{ w: 160, r: 6, rir: 0 }])
+    ];
+    const weights = [
+      makeWeightEntry("2026-08-14", 84.0),
+      makeWeightEntry("2026-12-10", 84.5),
+      makeWeightEntry("2026-12-17", 84.5)
+    ];
+
+    // Before completing any set on 2026-12-17: Minule MUST be 160 kg × 6 @ RIR 0 (matching Predtým), never 140 kg × 8
+    const beforeTodaySet = evaluateExerciseInPhase({
+      exerciseId: "belt-squat",
+      sets: beltSquatHistory,
+      dailyEntries: weights,
+      phase: "cut",
+      phaseStartedAtDate: "2026-08-14",
+      asOfDate: "2026-12-17",
+      requireSessionOnAsOfDate: true
+    });
+
+    expect(beforeTodaySet.status).toBe("no_data");
+    expect(beforeTodaySet.tone).toBe("neutral");
+    expect(beforeTodaySet.previous?.date).toBe("2026-12-10");
+    expect(beforeTodaySet.detailText).toContain("Minule (10. 12. 2026): 160 kg × 6 @ RIR 0");
+    expect(beforeTodaySet.detailText).toContain("Štart fázy (14. 08. 2026): 140 kg × 8 @ RIR 1");
+    expect(beforeTodaySet.detailText).not.toContain("+0.5 kg");
+
+    // Once today's set (162,5 kg × 6 @ RIR 1) is completed: compares against 160 kg × 6 @ RIR 0 with exact Slovak math
+    const afterTodaySet = evaluateExerciseInPhase({
+      exerciseId: "belt-squat",
+      sets: [
+        ...beltSquatHistory,
+        makeWorkout("belt-squat", "2026-12-17", [{ w: 162.5, r: 6, rir: 1 }])
+      ],
+      dailyEntries: weights,
+      phase: "cut",
+      phaseStartedAtDate: "2026-08-14",
+      asOfDate: "2026-12-17",
+      requireSessionOnAsOfDate: true
+    });
+
+    expect(afterTodaySet.status).toBe("progressed");
+    expect(afterTodaySet.previous?.date).toBe("2026-12-10");
+    expect(afterTodaySet.detailText).toContain("Dnes: 162,5 kg × 6 @ RIR 1");
+    expect(afterTodaySet.detailText).toContain("Minule: 160 kg × 6 @ RIR 0");
+    expect(afterTodaySet.detailText).toContain("váha +2,5 kg");
+    expect(afterTodaySet.detailText).toContain("e1RM +1,6 %");
+    expect(afterTodaySet.detailText).toContain("Štart fázy (14. 08. 2026): 140 kg × 8 @ RIR 1");
+  });
 });
 
 describe("classifyPhaseWeightTrend", () => {

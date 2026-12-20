@@ -11,6 +11,7 @@ import {
 } from "../../domain/date";
 import { summarizePhasePerformance } from "../../domain/performance";
 import {
+  formatSignedRateBoundSk,
   resolveDailyEntryCalories,
   resolveTargetRateRange
 } from "../../domain/phasePresets";
@@ -69,14 +70,6 @@ function parseOptionalInput(raw: string): number | undefined {
   if (!trimmed) return undefined;
   const num = Number(trimmed.replace(",", "."));
   return Number.isFinite(num) ? num : Number.NaN;
-}
-
-function formatSignedPct(v: number): string {
-  const sign = v < 0 ? "−" : v > 0 ? "+" : "";
-  return `${sign}${Math.abs(v).toLocaleString("sk-SK", {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  })}`;
 }
 
 export function TodayScreen(props: TodayScreenProps) {
@@ -562,7 +555,7 @@ function TodayScreenBody({
               step="0.1"
               min="25"
               max="400"
-              placeholder="84.5"
+              placeholder="84,5"
               value={weightText}
               onChange={(e) => setWeightText(e.target.value)}
             />
@@ -639,7 +632,9 @@ function TodayScreenBody({
               step="0.5"
               min="0"
               max="500"
-              placeholder={String(activeTargets.fatGrams)}
+              placeholder={activeTargets.fatGrams.toLocaleString("sk-SK", {
+                maximumFractionDigits: 1
+              })}
               value={fText}
               onChange={(e) => updateMacroAndAutoKcal("f", e.target.value)}
             />
@@ -678,8 +673,8 @@ function TodayScreenBody({
             {format(logDate, "EEEE, d. MMMM yyyy", { locale: sk })}
           </h1>
           <p className="today-phase-sub">
-            {phaseTitle} (<span className="mono">{formatSignedPct(minRate)}</span>{" "}
-            až <span className="mono">{formatSignedPct(maxRate)} %</span> / týž.)
+            {phaseTitle} (<span className="mono">{formatSignedRateBoundSk(minRate)}</span>{" "}
+            až <span className="mono">{formatSignedRateBoundSk(maxRate)} %</span> / týž.)
           </p>
         </div>
         <MobileHeaderTools />

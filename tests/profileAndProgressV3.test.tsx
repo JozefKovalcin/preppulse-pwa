@@ -296,4 +296,63 @@ describe("ProfileScreen v3", () => {
       screen.getByText(/Synchronizované cez Google · jozef@example\.com/i)
     ).toBeInTheDocument();
   });
+
+  it("shows the exact same custom Cut rate range on Profil as Dnes with Slovak commas, lets user reset to preset range, and formats Denník decimals with commas", async () => {
+    const user = userEvent.setup();
+    const data = createDemoTrackerData(localStorage);
+    await data.seedIfNeeded("demo");
+    let snapshot!: TrackerSnapshot;
+    data.subscribeTracker("demo", (s) => {
+      snapshot = s;
+    });
+    await data.saveProfile("demo", {
+      ...snapshot.profile!,
+      phase: "cut",
+      preset: "cut_early",
+      customTargetMinPct: -0.9,
+      customTargetMaxPct: -0.7
+    });
+    await data.saveDailyEntry("demo", {
+      date: "2026-11-20",
+      weightKg: 85.2,
+      calories: 2063,
+      proteinGrams: 210,
+      carbsGrams: 249,
+      fatGrams: 25.2,
+      updatedAtMs: 1
+    });
+
+    render(
+      <ToastProvider>
+        <ProfileScreen
+          snapshot={snapshot}
+          data={data}
+          uid="demo"
+          mode="demo"
+          today="2026-11-24"
+          theme="light"
+          onThemeChange={() => {}}
+          onEditDay={() => {}}
+          onSignOut={() => {}}
+        />
+      </ToastProvider>
+    );
+
+    // Denník záznamov uses Slovak decimal commas
+    expect(screen.getByRole("cell", { name: "85,2" })).toBeVisible();
+    expect(screen.getByRole("cell", { name: "25,2" })).toBeVisible();
+
+    // Selected preset option reflects the active custom range (−0,90 až −0,70 % / týž.) matching Dnes
+    const presetSelect = screen.getByLabelText(/Vedecké odporúčané pásmo/i) as HTMLSelectElement;
+    expect(presetSelect.selectedOptions[0]?.textContent).toContain("−0,90 až −0,70 % / týž.");
+
+    // Selecting the standard cut_early preset option clears customTargetMinPct & customTargetMaxPct even within the same preset
+    await user.selectOptions(presetSelect, "cut_early");
+    expect(presetSelect.selectedOptions[0]?.textContent).toContain("−0,90 až −0,50 % / týž.");
+    await user.click(screen.getByRole("button", { name: /Uložiť fázu a profil/i }));
+
+    expect(snapshot.profile?.preset).toBe("cut_early");
+    expect(snapshot.profile?.customTargetMinPct).toBeUndefined();
+    expect(snapshot.profile?.customTargetMaxPct).toBeUndefined();
+  });
 });

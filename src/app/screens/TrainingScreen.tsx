@@ -37,14 +37,25 @@ interface TrainingScreenProps {
 
 function revealPill(button: HTMLButtonElement | null) {
   const strip = button?.parentElement;
-  if (!button || !strip || strip.scrollWidth <= strip.clientWidth) return;
+  if (!button || !strip) return;
 
   const pill = button.getBoundingClientRect();
   const viewport = strip.getBoundingClientRect();
-  if (pill.left < viewport.left) {
-    strip.scrollLeft += pill.left - viewport.left;
-  } else if (pill.right > viewport.right) {
-    strip.scrollLeft += pill.right - viewport.right;
+
+  if (strip.scrollWidth > strip.clientWidth) {
+    if (pill.left < viewport.left) {
+      strip.scrollLeft += pill.left - viewport.left;
+    } else if (pill.right > viewport.right) {
+      strip.scrollLeft += pill.right - viewport.right;
+    }
+  }
+
+  if (strip.scrollHeight > strip.clientHeight) {
+    if (pill.top < viewport.top) {
+      strip.scrollTop += pill.top - viewport.top - 8;
+    } else if (pill.bottom > viewport.bottom) {
+      strip.scrollTop += pill.bottom - viewport.bottom + 8;
+    }
   }
 }
 
@@ -270,13 +281,6 @@ export function TrainingScreen({
           <span className="section-kicker" style={{ marginBottom: 0 }}>
             Šablóny
           </span>
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => setSwapModal({ open: true, mode: "add" })}
-          >
-            + Pridať cvik
-          </button>
         </div>
 
         <div className="horizontal-strip">
@@ -311,75 +315,89 @@ export function TrainingScreen({
         </div>
       </section>
 
-      {activeSlot && (
+      {activeSlot ? (
         <section className="training-picker" aria-label="Výber cviku">
           <div className="exercise-bar-row">
             <span className="exercise-position">
               Cvik <span className="mono">{safeIndex + 1}</span> z{" "}
               <span className="mono">{resolvedSlots.length}</span>
             </span>
-            <RestTimerPill restartTrigger={timerTrigger} />
+            <div className="exercise-bar-tools">
+              <button
+                type="button"
+                className="text-button add-exercise-inline-btn"
+                onClick={() => setSwapModal({ open: true, mode: "add" })}
+              >
+                + Pridať cvik
+              </button>
+              <RestTimerPill restartTrigger={timerTrigger} />
+            </div>
           </div>
-          <div className="horizontal-strip" role="group" aria-label="Cviky tréningu">
-            {resolvedSlots.map((slot, idx) => {
-              const savedSet = snapshot.topSets.find(
-                (s) =>
-                  s.date === selectedDate && s.exerciseId === slot.exercise.id
-              );
-              const completedCount = savedSet
-                ? completedWorkingSets(savedSet).length
-                : 0;
-              const expectedTotal = Math.max(
-                savedSet?.sets?.length ?? 0,
-                slot.targetSets
-              );
-              const isAllDone =
-                savedSet !== undefined && completedCount >= expectedTotal;
-              const isSelected = idx === safeIndex;
-              return (
-                <button
-                  key={`${slot.exercise.id}-${idx}`}
-                  type="button"
-                  className={`exercise-pill ${isSelected ? "active" : ""}`}
-                  aria-pressed={isSelected}
-                  ref={isSelected ? selectedExerciseButton : undefined}
-                  onFocus={(event) => revealPill(event.currentTarget)}
-                  onClick={() => setActiveExIndex(idx)}
-                >
-                  <span className="mono">{idx + 1}.</span> {slot.exercise.name}
-                  {isAllDone ? (
-                    " ✓"
-                  ) : completedCount > 0 ? (
-                    <>
-                      {" "}
-                      (<span className="mono">{completedCount}</span>)
-                    </>
-                  ) : (
-                    ""
-                  )}
-                </button>
-              );
-            })}
+
+          <div className="training-workspace">
+            <div
+              className="horizontal-strip exercise-list-strip"
+              role="group"
+              aria-label="Cviky tréningu"
+            >
+              {resolvedSlots.map((slot, idx) => {
+                const savedSet = snapshot.topSets.find(
+                  (s) =>
+                    s.date === selectedDate && s.exerciseId === slot.exercise.id
+                );
+                const completedCount = savedSet
+                  ? completedWorkingSets(savedSet).length
+                  : 0;
+                const expectedTotal = Math.max(
+                  savedSet?.sets?.length ?? 0,
+                  slot.targetSets
+                );
+                const isAllDone =
+                  savedSet !== undefined && completedCount >= expectedTotal;
+                const isSelected = idx === safeIndex;
+                return (
+                  <button
+                    key={`${slot.exercise.id}-${idx}`}
+                    type="button"
+                    className={`exercise-pill ${isSelected ? "active" : ""}`}
+                    aria-pressed={isSelected}
+                    ref={isSelected ? selectedExerciseButton : undefined}
+                    onFocus={(event) => revealPill(event.currentTarget)}
+                    onClick={() => setActiveExIndex(idx)}
+                  >
+                    <span className="mono">{idx + 1}.</span>{" "}
+                    <span className="exercise-pill-name">{slot.exercise.name}</span>
+                    {isAllDone ? (
+                      " ✓"
+                    ) : completedCount > 0 ? (
+                      <>
+                        {" "}
+                        (<span className="mono">{completedCount}</span>)
+                      </>
+                    ) : (
+                      ""
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            <ExerciseSetTable
+              exercise={activeSlot.exercise}
+              targetSets={activeSlot.targetSets}
+              selectedDate={selectedDate}
+              templateId={activeTemplate?.id}
+              phase={profile.phase}
+              phaseStartedAtDate={profile.phaseStartedAtDate}
+              topSets={snapshot.topSets}
+              dailyEntries={snapshot.dailyEntries}
+              data={data}
+              uid={uid}
+              onOpenSwap={() => setSwapModal({ open: true, mode: "swap" })}
+              onSetCompleted={() => setTimerTrigger((n) => n + 1)}
+            />
           </div>
         </section>
-      )}
-
-      {/* Active Exercise Card */}
-      {activeSlot ? (
-        <ExerciseSetTable
-          exercise={activeSlot.exercise}
-          targetSets={activeSlot.targetSets}
-          selectedDate={selectedDate}
-          templateId={activeTemplate?.id}
-          phase={profile.phase}
-          phaseStartedAtDate={profile.phaseStartedAtDate}
-          topSets={snapshot.topSets}
-          dailyEntries={snapshot.dailyEntries}
-          data={data}
-          uid={uid}
-          onOpenSwap={() => setSwapModal({ open: true, mode: "swap" })}
-          onSetCompleted={() => setTimerTrigger((n) => n + 1)}
-        />
       ) : (
         <section className="surface-card panel section-stack">
           <h2>Žiadne cviky v šablóne</h2>

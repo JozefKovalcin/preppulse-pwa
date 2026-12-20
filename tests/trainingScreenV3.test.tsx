@@ -403,6 +403,70 @@ describe("TrainingScreen v3 (RP Hypertrophy Style)", () => {
       snapshot.topSets.find((s) => s.id === "2026-11-24__flat-bench-press")?.sets
     ).toHaveLength(3);
   });
+
+  it("places + Pridať cvik next to rest timer, formats dates as DD. MM. RRRR, and keeps banner Minule matched with table Predtým", async () => {
+    const data = createDemoTrackerData(localStorage);
+    await data.seedIfNeeded("demo");
+    await data.saveTopSet("demo", {
+      id: "2026-08-14__flat-bench-press",
+      date: "2026-08-14",
+      exerciseId: "flat-bench-press",
+      templateId: "upper-b",
+      weightKg: 140,
+      reps: 8,
+      rir: 1,
+      estimated1RmKg: calculateE1Rm(140, 8),
+      sets: [{ weightKg: 140, reps: 8, rir: 1, estimated1RmKg: calculateE1Rm(140, 8), completed: true }],
+      updatedAtMs: 1
+    });
+    await data.saveTopSet("demo", {
+      id: "2026-12-10__flat-bench-press",
+      date: "2026-12-10",
+      exerciseId: "flat-bench-press",
+      templateId: "upper-b",
+      weightKg: 160,
+      reps: 6,
+      rir: 0,
+      estimated1RmKg: calculateE1Rm(160, 6),
+      sets: [{ weightKg: 160, reps: 6, rir: 0, estimated1RmKg: calculateE1Rm(160, 6), completed: true }],
+      updatedAtMs: 2
+    });
+
+    let snapshot!: TrackerSnapshot;
+    data.subscribeTracker("demo", (s) => {
+      snapshot = s;
+    });
+    await data.saveProfile("demo", {
+      ...snapshot.profile!,
+      phase: "cut",
+      phaseStartedAtDate: "2026-08-14"
+    });
+
+    render(
+      <ToastProvider>
+        <TrainingScreen
+          snapshot={snapshot}
+          data={data}
+          uid="demo"
+          today="2026-12-17"
+          selectedDate="2026-12-17"
+          onDateChange={() => {}}
+          onSwitchDayToTraining={() => {}}
+        />
+      </ToastProvider>
+    );
+
+    expect(screen.getByText("17. 12. 2026")).toBeVisible();
+    const templatesSection = screen.getByRole("region", { name: "Šablóny tréningu" });
+    expect(within(templatesSection).queryByRole("button", { name: /\+ Pridať cvik/i })).not.toBeInTheDocument();
+
+    const exercisesSection = screen.getByRole("region", { name: "Výber cviku" });
+    expect(within(exercisesSection).getByRole("button", { name: /\+ Pridať cvik/i })).toBeVisible();
+
+    // Both Predtým column and banner Minule refer to 160×6 @0 (2026-12-10)
+    expect(screen.getAllByText("160×6 @0").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Minule \(10\. 12\. 2026\): 160 kg × 6 @ RIR 0/)).toBeVisible();
+  });
 });
 
 function awaitActClick(element: HTMLElement) {

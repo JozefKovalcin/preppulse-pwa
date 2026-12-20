@@ -1,3 +1,5 @@
+import { BrandMark } from "./BrandMark";
+
 interface AuthGateProps {
   allowDemo?: boolean;
   onDemo(): void;
@@ -15,7 +17,7 @@ export function AuthGate({
   return (
     <main className="auth-page">
       <section className="surface-card auth-card">
-        <div className="brand-mark">PP</div>
+        <BrandMark />
         <p className="section-kicker" style={{ marginBottom: 0 }}>
           Tréningová &amp; nutričná PWA
         </p>

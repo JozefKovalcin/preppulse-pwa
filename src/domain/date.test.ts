@@ -23,10 +23,8 @@ describe("local date validation", () => {
     );
   });
 
-  it("formats local dates for display as DD/MM/YYYY", () => {
-    expect(
-      (dates as { formatDisplayDate?: (value: LocalDate) => string })
-        .formatDisplayDate?.("2026-06-09")
-    ).toBe("09/06/2026");
+  it("formats all local dates consistently as Slovak DD. MM. RRRR", () => {
+    expect(dates.formatDisplayDate("2026-06-09")).toBe("09. 06. 2026");
+    expect(dates.formatSlovakDate("2026-08-14")).toBe("14. 08. 2026");
   });
 });
