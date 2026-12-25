@@ -1,8 +1,10 @@
+import { AlertTriangle, Droplets, Info, Sparkles } from "lucide-react";
 import { useState } from "react";
 import {
   COACHING_ENGINE_VERSION,
   type CoachEvaluation
 } from "../../domain/coachingEngine";
+import type { EarlyCoachSignal } from "../../domain/earlyCoachSignal";
 import { fromLocalDate } from "../../domain/date";
 import type {
   LocalDate,
@@ -19,6 +21,7 @@ import { useToast } from "../ui/toastContext";
 interface PhaseCoachCardProps {
   profile: TrackerProfile;
   evaluation: CoachEvaluation;
+  earlySignal?: EarlyCoachSignal | null;
   activeCalories: number;
   nextCheckInLabel: string;
   alreadyDecided: boolean;
@@ -66,6 +69,7 @@ function summarizeCoachReason(evaluation: CoachEvaluation): string {
 export function PhaseCoachCard({
   profile,
   evaluation,
+  earlySignal = null,
   activeCalories,
   nextCheckInLabel,
   alreadyDecided,
@@ -180,10 +184,102 @@ export function PhaseCoachCard({
     }
   };
 
+  const applyEarlyDecision = async () => {
+    if (
+      busy ||
+      !earlySignal ||
+      !earlySignal.canApplyEarly ||
+      !earlySignal.suggestedTargets ||
+      !earlySignal.action
+    ) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const nowMs = fromLocalDate(today).valueOf();
+      const daily = earlySignal.suggestedTargets;
+      const delta = earlySignal.calorieDelta ?? daily.calories - activeCalories;
+      const record: StoredRecommendation = {
+        schemaVersion: 3,
+        engineVersion: COACHING_ENGINE_VERSION,
+        configVersion: profile.preset,
+        generatedAtMs: nowMs,
+        id: `early-v3-${today}`,
+        windowStart: evaluation.windowStart,
+        windowEnd: evaluation.windowEnd,
+        status: "accepted",
+        action: earlySignal.action,
+        calorieDelta: delta,
+        calorieDeltaTraining: delta,
+        calorieDeltaRest: delta,
+        confidence: "medium",
+        reasonCodes: ["EARLY_SIGNAL", earlySignal.kind.toUpperCase()],
+        missingData: [],
+        dataQuality: { level: "medium", score: 70, messages: [] },
+        isProvisional: true,
+        metrics: {
+          weightEntries: evaluation.weightDaysRecent + evaluation.weightDaysPrevious,
+          calorieDays: evaluation.kcalDaysRecent + evaluation.kcalDaysPrevious,
+          waistEntries: 0,
+          observationSpanDays: earlySignal.shortDaysCount,
+          averageCalories: Math.round(earlySignal.recentAvgKcal),
+          averageWeightKg: earlySignal.recentAvgWeightKg,
+          calorieMeanAbsoluteErrorPct: 0,
+          weeklyWeightChangePct: evaluation.primaryRatePctPerWeek ?? 0,
+          weeklyWeightChangeKg: 0,
+          weeklyWaistChangeCm: 0,
+          performancePercent: null,
+          repeatedExerciseDecline: false,
+          averageSleep: null,
+          averageReadiness: null,
+          averageTrainingQuality: null
+        },
+        decidedAtMs: nowMs
+      };
+      const nextTarget: TargetPeriod = {
+        id: `${today}-${daily.calories}`,
+        effectiveDate: today,
+        daily,
+        phase: profile.phase,
+        training: daily,
+        rest: daily,
+        reason: `Skorý signál: ${earlySignal.badgeLabel}`,
+        createdAtMs: nowMs,
+        engineVersion: COACHING_ENGINE_VERSION,
+        configVersion: profile.preset,
+        ...(evaluation.adaptiveTdee
+          ? { adaptiveTdeeKcal: evaluation.adaptiveTdee.kcal }
+          : {}),
+        averageCalories: daily.calories,
+        source: "recommendation"
+      };
+      await data.decideRecommendation(uid, record, nextTarget);
+      showToast(
+        `Denný cieľ upravený na ${daily.calories.toLocaleString("sk-SK")} kcal ✓`
+      );
+    } catch (error) {
+      showToast(
+        error instanceof Error ? error.message : "Rozhodnutie sa nepodarilo uložiť",
+        "error"
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const canAct =
     !alreadyDecided &&
     (evaluation.action === "increase" || evaluation.action === "decrease") &&
     evaluation.suggestedTargets !== undefined;
+
+  const EarlyIcon =
+    earlySignal?.kind === "water_spike"
+      ? Droplets
+      : earlySignal?.kind === "adherence_drift"
+        ? AlertTriangle
+        : earlySignal?.tone === "blue"
+          ? Info
+          : Sparkles;
 
   const effectiveDelta =
     evaluation.suggestedTargets !== undefined
@@ -273,6 +369,48 @@ export function PhaseCoachCard({
               Ponechať aktuálny
             </button>
           </div>
+        </div>
+      )}
+
+      {!canAct && earlySignal && (
+        <div
+          className="coach-early-signal"
+          data-tone={earlySignal.tone}
+          role="status"
+        >
+          <div className="coach-early-head">
+            <span className="coach-early-badge">
+              <EarlyIcon size={14} aria-hidden="true" />
+              <span>{earlySignal.badgeLabel}</span>
+            </span>
+          </div>
+          <p className="coach-early-summary">{earlySignal.summary}</p>
+          {earlySignal.forecastLabel && (
+            <p className="coach-early-forecast">{earlySignal.forecastLabel}</p>
+          )}
+          {earlySignal.needsRecoveryCheck && (
+            <p className="coach-early-hint">
+              Potvrď regeneráciu nižšie, ak chceš upraviť cieľ skôr.
+            </p>
+          )}
+          {earlySignal.canApplyEarly &&
+            earlySignal.suggestedTargets &&
+            earlySignal.action && (
+              <div className="coach-early-action">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => void applyEarlyDecision()}
+                >
+                  Upraviť na{" "}
+                  <span className="mono">
+                    {earlySignal.suggestedTargets.calories.toLocaleString("sk-SK")}
+                  </span>{" "}
+                  kcal už teraz
+                </button>
+              </div>
+            )}
         </div>
       )}
 

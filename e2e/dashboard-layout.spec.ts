@@ -38,6 +38,9 @@ test("the mobile log drawer preserves draft entries and updates saved charts", a
   await drawer.getByRole("button", { name: /Včerajšok/i }).click();
   await expect(drawer.getByRole("status")).toHaveText("Skopírované včerajšie hodnoty");
   await expect(drawer.getByLabel("Kalórie spolu")).toHaveValue("2090");
+  await drawer.getByLabel(/^Sacharidy$/i).fill("200");
+  await expect(drawer.getByLabel("Kalórie spolu")).toHaveValue("2090");
+  await expect(drawer.getByText(/Z makier:/i)).toBeVisible();
   const weight = drawer.getByLabel("Ranná váha");
   await weight.fill("84.4");
   await page.keyboard.press("Escape");
@@ -50,6 +53,10 @@ test("the mobile log drawer preserves draft entries and updates saved charts", a
   await expect(drawer).toBeHidden();
   await expect(page.getByText(/Dnešný záznam uložený/i)).toBeVisible();
   await expect(page.getByText(/^84[,.]4\s*kg$/)).toBeVisible();
+  await page.getByRole("button", { name: /záznam uložený/i }).first().click();
+  await expect(page.getByRole("heading", { name: /Záznam ·/i })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Denný cieľ" })).toBeVisible();
+  await page.getByRole("button", { name: "Späť na dnešok" }).click();
   await page.getByRole("button", { name: "Progres", exact: true }).click();
   await page.getByRole("button", { name: "14 dní", exact: true }).click();
   await expect(chart).toBeVisible();

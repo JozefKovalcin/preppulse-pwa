@@ -138,17 +138,19 @@ describe("TodayScreen v3 (PrepPulse Dnes)", () => {
     expect(screen.getByText("84,7 kg")).toBeVisible();
     expect(screen.queryByRole("img", { name: "Graf hmotnosti" })).not.toBeInTheDocument();
 
-    // Copy yesterday
+    // Copy yesterday (locks copied calories as manual)
     await user.click(screen.getByRole("button", { name: /včerajšok/i }));
     expect(screen.getByLabelText(/kalórie spolu/i)).toHaveValue(2025);
     expect(screen.getByLabelText(/^proteín$/i)).toHaveValue(176);
 
-    // Clear and enter weight + macros to trigger live auto-kcal
+    // Clear calories to re-enable live auto-calculation from P/C/F
     const weightInput = screen.getByLabelText(/ranná váha/i);
+    const kcalInput = screen.getByLabelText(/kalórie spolu/i);
     const pInput = screen.getByLabelText(/^proteín$/i);
     const cInput = screen.getByLabelText(/^sacharidy$/i);
     const fInput = screen.getByLabelText(/^tuky$/i);
 
+    await user.clear(kcalInput);
     await user.clear(weightInput);
     await user.type(weightInput, "84.5");
     await user.clear(pInput);
@@ -420,5 +422,182 @@ describe("TodayScreen v3 (PrepPulse Dnes)", () => {
       "placeholder",
       "195"
     );
+  });
+
+  it("keeps manual calories locked while editing macros, offers Z makier hint, and unlocks when cleared", async () => {
+    const user = userEvent.setup();
+    const data = createDemoTrackerData(localStorage);
+    await data.seedIfNeeded("demo");
+    let snapshot!: TrackerSnapshot;
+    data.subscribeTracker("demo", (s) => {
+      snapshot = s;
+    });
+
+    render(
+      <ToastProvider>
+        <TodayScreen
+          snapshot={snapshot}
+          data={data}
+          uid="demo"
+          now={new Date("2026-11-24T12:00:00")}
+          onTraining={() => {}}
+          onSettings={() => {}}
+        />
+      </ToastProvider>
+    );
+
+    const kcalInput = screen.getByLabelText(/kalórie spolu/i);
+    const pInput = screen.getByLabelText(/^proteín$/i);
+    const cInput = screen.getByLabelText(/^sacharidy$/i);
+    const fInput = screen.getByLabelText(/^tuky$/i);
+
+    await user.type(kcalInput, "2150");
+    await user.type(pInput, "180");
+    await user.type(cInput, "200");
+    await user.type(fInput, "50");
+
+    // 180*4 + 200*4 + 50*9 = 1970, manual 2150 stays untouched
+    expect(kcalInput).toHaveValue(2150);
+    expect(screen.getByText(/Z makier:/i)).toBeVisible();
+    expect(screen.getByText(/1[\s\u00a0]?970 kcal/)).toBeVisible();
+
+    // Clicking Použiť applies macro calories and re-enables auto mode
+    await user.click(screen.getByRole("button", { name: "Použiť" }));
+    expect(kcalInput).toHaveValue(1970);
+    expect(screen.queryByText(/Z makier:/i)).not.toBeInTheDocument();
+
+    // Typing more carbs updates auto kcal again
+    await user.clear(cInput);
+    await user.type(cInput, "220");
+    expect(kcalInput).toHaveValue(2050);
+
+    // Clearing manual kcal after entering manually also re-enables auto mode
+    await user.clear(kcalInput);
+    await user.type(kcalInput, "2300");
+    await user.clear(kcalInput);
+    await user.clear(pInput);
+    await user.type(pInput, "200");
+    // 200*4 + 220*4 + 50*9 = 2130
+    expect(kcalInput).toHaveValue(2130);
+  });
+
+  it("switches to a past day via DayStrip, shows DailyIntakeCard with locked saved kcal, and returns to today", async () => {
+    const user = userEvent.setup();
+    const data = createDemoTrackerData(localStorage);
+    await data.seedIfNeeded("demo");
+    await data.saveDailyEntry("demo", {
+      date: "2026-11-23",
+      weightKg: 84.9,
+      calories: 2150,
+      proteinGrams: 180,
+      carbsGrams: 200,
+      fatGrams: 50,
+      updatedAtMs: 1
+    });
+    let snapshot!: TrackerSnapshot;
+    data.subscribeTracker("demo", (s) => {
+      snapshot = s;
+    });
+
+    render(
+      <ToastProvider>
+        <TodayScreen
+          snapshot={snapshot}
+          data={data}
+          uid="demo"
+          now={new Date("2026-11-24T12:00:00")}
+          onTraining={() => {}}
+          onSettings={() => {}}
+        />
+      </ToastProvider>
+    );
+
+    await user.click(
+      screen.getByRole("button", { name: /23\. 11\. 2026, záznam uložený/i })
+    );
+    expect(screen.getByRole("heading", { name: /Záznam · .*23\. novembra/i })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Denný cieľ" })).toBeVisible();
+    expect(screen.getByLabelText(/kalórie spolu/i)).toHaveValue(2150);
+
+    // Editing macros keeps saved manual kcal locked
+    const cInput = screen.getByLabelText(/^sacharidy$/i);
+    await user.clear(cInput);
+    await user.type(cInput, "210");
+    expect(screen.getByLabelText(/kalórie spolu/i)).toHaveValue(2150);
+
+    await user.click(screen.getByRole("button", { name: "Späť na dnešok" }));
+    expect(screen.getByRole("heading", { name: /24\. novembra 2026/i })).toBeVisible();
+  });
+
+  it("renders early coach signal and allows applying an early calorie adjustment", async () => {
+    const user = userEvent.setup();
+    const data = createDemoTrackerData(localStorage);
+    await data.seedIfNeeded("demo");
+    let snapshot!: TrackerSnapshot;
+    data.subscribeTracker("demo", (s) => {
+      snapshot = s;
+    });
+    await data.saveProfile(
+      "demo",
+      {
+        ...snapshot.profile!,
+        phase: "cut",
+        preset: "cut_lean",
+        weeklyRecovery: "good",
+        weeklyRecoveryDate: "2026-11-24",
+        dailyTargets: {
+          calories: 2100,
+          proteinGrams: 190,
+          carbsGrams: 234,
+          fatGrams: 45
+        }
+      },
+      {
+        id: "2026-11-14-2100",
+        effectiveDate: "2026-11-14",
+        daily: { calories: 2100, proteinGrams: 190, carbsGrams: 234, fatGrams: 45 },
+        training: { calories: 2100, proteinGrams: 190, carbsGrams: 234, fatGrams: 45 },
+        rest: { calories: 2100, proteinGrams: 190, carbsGrams: 234, fatGrams: 45 },
+        reason: "Nedávna zmena",
+        createdAtMs: 100
+      }
+    );
+    await data.mergeDailyEntries("demo", makeSlowCutEntries());
+
+    const view = render(
+      <ToastProvider>
+        <TodayScreen
+          snapshot={snapshot}
+          data={data}
+          uid="demo"
+          now={new Date("2026-11-24T12:00:00")}
+          onTraining={() => {}}
+          onSettings={() => {}}
+        />
+      </ToastProvider>
+    );
+
+    expect(screen.getByText(/Skorý signál · .*stagnácie/i)).toBeVisible();
+    const earlyBtn = screen.getByRole("button", {
+      name: /Upraviť na 1[\s\u00a0]?950 kcal už teraz/i
+    });
+    await user.click(earlyBtn);
+    expect(snapshot.profile?.dailyTargets.calories).toBe(1950);
+
+    view.rerender(
+      <ToastProvider>
+        <TodayScreen
+          snapshot={snapshot}
+          data={data}
+          uid="demo"
+          now={new Date("2026-11-24T12:00:00")}
+          onTraining={() => {}}
+          onSettings={() => {}}
+        />
+      </ToastProvider>
+    );
+    expect(
+      screen.queryByRole("button", { name: /kcal už teraz/i })
+    ).not.toBeInTheDocument();
   });
 });

@@ -19,10 +19,10 @@ UX requirements:
 
 * Show saved weigh-ins on Dnes with an interactive range toggle (`7D`, `14D` default, active phase `Cut`, and `Vlastné` `Od`/`Do`), average `kcal / P / S / T` for the selected period, latest measurement date, and weight change in kg formatted with Slovak decimal commas.
 * Display live calories and P/S/T totals with smooth progress bars against `dailyTargets`, plus rolling Adaptive TDEE when enough data exists. The weight chart updates after a successful save.
-* Show the instrument panel and sticky five-field form side by side from 768 px. On mobile, **Zapísať dnešný deň** opens the same form in a bottom dialog. The close button and Escape return to the dashboard with the draft intact. Opening a historical entry from Denník displays its form directly.
-* Typing P/S/T auto-calculates `Kalórie spolu = round(P*4 + S*4 + T*9)` while still allowing manual calorie override or logging calories without macros.
-* Provide 1-click `↺ Včerajšok` to pre-fill yesterday's intake.
-* Allow selecting a past date (`<= today`) to backfill or edit historical entries, with a quick button back to today.
+* Switch days directly from the shared 7-day `DayStrip` at the top of `Dnes` (rolling 7 days ending today, status dots for logged days, week steppers, native date jump, and `Dnes` return button). Selecting a historical day keeps `DayStrip` and `DailyIntakeCard` visible alongside the directly open edit form.
+* Show the instrument panel and sticky five-field form side by side from 768 px. On mobile, **Zapísať dnešný deň** opens the same form in a bottom dialog. The close button and Escape return to the dashboard with the draft intact.
+* Manually entered or already saved `Kalórie spolu` stay locked while editing P/S/T macros; auto-calculation `round(P*4 + S*4 + T*9)` runs only when `Kalórie spolu` is empty. When manual calories differ from macro calories, show a subtle `Z makier: X kcal · Použiť` hint.
+* Provide 1-click `↺ Včerajšok` to pre-fill yesterday's intake (locking copied calories as manual).
 * Confirm saves via non-blocking Toast and clear validation alerts on out-of-range numbers.
 
 ## 2. Evidence-based phase coach flow (`Dnes`)
@@ -37,6 +37,7 @@ UX requirements:
 * In `Cut`, request a 1-click weekly recovery check (`Regenerácia OK` vs. `Horšia / pád sily`) before recommending a deeper deficit.
 * Respect `calorieFloorKcal` and preserve protein/fat minimums when adjusting carbs.
 * In `Tempo a korekcia`, display the next evaluation countdown/date, show `Ponechať X kcal (úprava nie je potrebná)` when holding, and require explicit user confirmation (`Použiť návrh` vs. `Ponechať aktuálny`) inside a highlighted proposal block when an adjustment is recommended.
+* When the 14-day coach is holding/waiting and at least 5 days have passed since the last target change, evaluate a local short-term **early signal** (`src/domain/earlyCoachSignal.ts`) over the last 4–6 days: filter 1-day water spikes (`> 0.8%`), catch calorie adherence drift (`>= 100 kcal`), and forward-simulate `evaluatePhaseCoach` with strength context. When eligible, surface a subtle `Upraviť na X kcal už teraz` action that applies a new `TargetPeriod` and resets the stabilization window.
 
 ## 3. RP Hypertrophy-style training flow (`Tréning`)
 
@@ -46,7 +47,7 @@ Eliminate gym scrolling and friction with 1-tap workout templates, horizontal ex
 UX requirements:
 
 * Never block logging with a weekday rest-day gate.
-* Pre-select and badge the next template in cyclic rotation (`Na rade`) based on the last completed workout's `templateId`, while allowing 1-tap switch to any template or past date.
+* Pre-select and badge the next template in cyclic rotation (`Na rade`) based on the last completed workout's `templateId`, while allowing 1-tap switch to any template or past date via the shared 7-day `DayStrip` (showing dots for days with completed sets and keeping its selected date independent from `Dnes`).
 * Show the active exercise position next to the auto-starting rest timer (`1:30 / 2:00 / 3:00`). Give the exercise buttons their own row. Template and exercise buttons wrap on desktop and scroll within their rows on mobile.
 * Render one active exercise card at a time with pre-filled values from the previous session, `1..12` sets (`+ Pridať sériu` / `− Odobrať sériu`), and 1-tap `✓` set completion that immediately persists `TopSet` (or deletes `TopSet` if all sets are unchecked).
 * Show a phase-aware strength banner comparing the **best completed set** against both the previous session and `phaseStartedAtDate` baseline (in `Cut`, maintained strength renders green `Sila udržaná`).

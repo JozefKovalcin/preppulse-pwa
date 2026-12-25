@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
-import { formatDisplayDate, isLocalDate } from "../../domain/date";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { formatDisplayDate } from "../../domain/date";
 import { completedWorkingSets } from "../../domain/performance";
 import type {
   Exercise,
@@ -10,6 +10,7 @@ import type {
   TrackerDataSource,
   TrackerSnapshot
 } from "../../data/trackerData";
+import { DayStrip } from "../components/DayStrip";
 import { ExerciseSetTable } from "../components/ExerciseSetTable";
 import {
   ExerciseSwapSheet,
@@ -153,14 +154,19 @@ export function TrainingScreen({
     setActiveExIndex(0);
   };
 
-  const handleDateChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const val = event.target.value;
-    if (!isLocalDate(val) || val > today) {
-      setDateError("Vyber platný dátum najneskôr dnes.");
-      return;
+  const loggedWorkoutDates = useMemo(() => {
+    const next = new Set<LocalDate>();
+    for (const set of snapshot.topSets) {
+      if (completedWorkingSets(set).length > 0) {
+        next.add(set.date);
+      }
     }
+    return next;
+  }, [snapshot.topSets]);
+
+  const handleSelectDate = (nextDate: LocalDate) => {
     setDateError("");
-    onDateChange(val);
+    onDateChange(nextDate);
     setActiveExIndex(0);
   };
 
@@ -246,29 +252,17 @@ export function TrainingScreen({
         <MobileHeaderTools />
       </header>
 
-      <div className="training-date-row">
-        <label htmlFor="workout-date-picker" className="training-date-label">
-          <span>Dátum tréningu</span>
-          <input
-            id="workout-date-picker"
-            aria-label="Dátum tréningu"
-            type="date"
-            className="mono"
-            value={selectedDate}
-            max={today}
-            onChange={handleDateChange}
-          />
-        </label>
-        {selectedDate !== today && (
-          <button
-            type="button"
-            className="text-button"
-            onClick={() => onDateChange(today)}
-          >
-            Späť na dnešok
-          </button>
-        )}
-      </div>
+      <DayStrip
+        today={today}
+        selectedDate={selectedDate}
+        onSelectDate={handleSelectDate}
+        loggedDates={loggedWorkoutDates}
+        inputId="workout-date-picker"
+        inputLabel="Dátum tréningu"
+        loggedAriaSuffix="tréning uložený"
+        emptyAriaSuffix="bez tréningu"
+        onInvalidDate={() => setDateError("Vyber platný dátum najneskôr dnes.")}
+      />
       {dateError && (
         <div className="error" role="alert">
           {dateError}

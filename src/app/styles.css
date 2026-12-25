@@ -817,6 +817,164 @@ details > summary {
    TAB 1: DNES
    ========================================================================== */
 
+.today-screen,
+.training-screen {
+  gap: 16px;
+}
+
+@media (min-width: 768px) {
+  .today-screen,
+  .training-screen {
+    gap: 20px;
+  }
+}
+
+.day-strip {
+  display: grid;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-surface);
+}
+
+.day-strip-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.day-strip-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.day-strip-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.day-strip-nav-btn:hover:not(:disabled) {
+  border-color: var(--text-muted);
+}
+
+.day-strip-date-input {
+  width: auto;
+  max-width: 152px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.day-strip-today-btn {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--accent-cobalt-border);
+  border-radius: 6px;
+  background: var(--accent-cobalt-bg);
+  color: var(--accent-cobalt);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.day-strip-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.day-strip-pill {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 4px 2px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.day-strip-pill:hover:not(:disabled):not(.is-selected) {
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.day-strip-pill.is-today:not(.is-selected) {
+  border-color: var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.day-strip-pill.is-selected {
+  background: var(--btn-primary-bg);
+  border-color: var(--btn-primary-bg);
+  color: var(--btn-primary-text);
+}
+
+.day-strip-wd {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.day-strip-num {
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-strip-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  border: 1px solid var(--text-muted);
+  background: transparent;
+  opacity: 0.45;
+}
+
+.day-strip-dot[data-logged="true"] {
+  border-color: var(--accent-forest);
+  background: var(--accent-forest);
+  opacity: 1;
+}
+
+.day-strip-pill.is-selected .day-strip-dot {
+  border-color: var(--btn-primary-text);
+  opacity: 0.45;
+}
+
+.day-strip-pill.is-selected .day-strip-dot[data-logged="true"] {
+  background: var(--btn-primary-text);
+  opacity: 1;
+}
+
 .today-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1259,6 +1417,68 @@ details > summary {
   flex: 1 1 140px;
 }
 
+.coach-early-signal {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 6px;
+  border: 1px solid var(--accent-cobalt-border);
+  background: var(--accent-cobalt-bg);
+}
+
+.coach-early-signal[data-tone="amber"] {
+  border-color: var(--accent-ochre-border);
+  background: var(--accent-ochre-bg);
+}
+
+.coach-early-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.coach-early-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--accent-cobalt);
+}
+
+.coach-early-signal[data-tone="amber"] .coach-early-badge {
+  color: var(--accent-ochre);
+}
+
+.coach-early-summary,
+.coach-early-forecast,
+.coach-early-hint {
+  margin: 0;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.coach-early-forecast {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.coach-early-hint {
+  font-style: italic;
+}
+
+.coach-early-action {
+  display: flex;
+  padding-top: 2px;
+}
+
+.coach-early-action > button {
+  width: 100%;
+  font-size: 0.8125rem;
+}
+
 .coach-recovery-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1326,6 +1546,31 @@ details > summary {
 .today-field {
   display: grid;
   gap: 6px;
+}
+
+.macro-kcal-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+
+.macro-kcal-apply {
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.macro-kcal-apply:hover:not(:disabled) {
+  border-color: var(--text-muted);
 }
 
 .evening-form-card input:not([type="checkbox"]):not([type="radio"]):not([type="date"]) {
